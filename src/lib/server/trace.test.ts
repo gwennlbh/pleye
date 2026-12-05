@@ -153,7 +153,52 @@ describe('describeCliError', () => {
 		});
 
 		expect(describeCliError(error)).toBe(
-			'exited with code 1: TraceVersionError: The trace was created by a newer version of Playwright'
+			'exited with code 1: stderr: TraceVersionError: The trace was created by a newer version of Playwright'
+		);
+	});
+
+	it('includes stderr and stdout for a non-zero exit', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: 3,
+			stdout: 'some output',
+			stderr: 'some error'
+		});
+
+		expect(describeCliError(error)).toBe(
+			'exited with code 3: stderr: some error | stdout: some output'
+		);
+	});
+
+	it('includes stdout alone for a non-zero exit', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: 3,
+			stdout: 'some output',
+			stderr: ''
+		});
+
+		expect(describeCliError(error)).toBe('exited with code 3: stdout: some output');
+	});
+
+	it('omits output for a non-zero exit when the process printed nothing', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: 3,
+			stdout: '',
+			stderr: ''
+		});
+
+		expect(describeCliError(error)).toBe('exited with code 3');
+	});
+
+	it('caps long stdout and stderr', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: 1,
+			stdout: 'o'.repeat(2000),
+			stderr: 'e'.repeat(2000)
+		});
+
+		const description = describeCliError(error);
+		expect(description).toBe(
+			`exited with code 1: stderr: ${'e'.repeat(1000)}… | stdout: ${'o'.repeat(1000)}…`
 		);
 	});
 

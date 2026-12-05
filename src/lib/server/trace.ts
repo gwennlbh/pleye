@@ -61,6 +61,7 @@ interface CliFailure {
 	code?: unknown;
 	signal?: unknown;
 	killed?: unknown;
+	stdout?: unknown;
 	stderr?: unknown;
 	message?: unknown;
 }
@@ -74,11 +75,13 @@ interface CliFailure {
 export function describeCliError(error: unknown): string {
 	const e = (error ?? {}) as CliFailure;
 	const stderr = typeof e.stderr === 'string' && e.stderr.trim() ? e.stderr.trim() : null;
-	const cappedStderr = stderr
-		? stderr.length > 1000
-			? stderr.slice(0, 1000) + '…'
-			: stderr
-		: null;
+	const stdout = typeof e.stdout === 'string' && e.stdout.trim() ? e.stdout.trim() : null;
+	const cap = (s: string) => (s.length > 1000 ? s.slice(0, 1000) + '…' : s);
+
+	const exitCode =
+		e.code !== undefined && e.code !== null && e.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+			? String(e.code)
+			: null;
 
 	let reason: string;
 	if (e.killed && e.signal === 'SIGTERM') {
@@ -89,15 +92,25 @@ export function describeCliError(error: unknown): string {
 		reason = `process killed (${e.signal ? String(e.signal) : 'unknown signal'})`;
 	} else if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
 		reason = `CLI output exceeded the ${Math.round(MAX_CLI_BUFFER / 1024 / 1024)}MB buffer limit`;
-	} else if (e.code !== undefined && e.code !== null) {
-		reason = `exited with code ${String(e.code)}`;
+	} else if (exitCode !== null) {
+		reason = `exited with code ${exitCode}`;
 	} else if (e.message != null) {
 		reason = String(e.message);
 	} else {
 		reason = 'failed';
 	}
 
-	return cappedStderr ? `${reason}: ${cappedStderr}` : reason;
+	// When describing an exit code, also show what the process itself printed:
+	// that is where the actual error is usually recorded. Other failures keep
+	// the stderr-only shape.
+	if (exitCode !== null) {
+		const out = [stderr ? `stderr: ${cap(stderr)}` : null, stdout ? `stdout: ${cap(stdout)}` : null]
+			.filter(Boolean)
+			.join(' | ');
+		return out ? `${reason}: ${out}` : reason;
+	}
+
+	return stderr ? `${reason}: ${cap(stderr)}` : reason;
 }
 
 async function runCli(cwd: string, ...args: string[]): Promise<string> {
