@@ -46,7 +46,7 @@ jobs:
       - name: Deploy new version on production
         env:
           SA: ${{ secrets.HYPERFLUID_SERVICE_ACCOUNT }}
-          ENV: Default
+          ENV: biodimedia
           APP: pleye
         run: |
           echo "$SA" > sa.json
