@@ -527,8 +527,13 @@
 		display: grid;
 		grid-template-columns: max-content 16ch 7ch 800px 1fr max-content;
 		gap: 0 0.75em;
-		align-items: center;
 		width: 100%;
+	}
+
+	.failures .failure {
+		display: flex;
+		gap: 1ch;
+		flex-wrap: wrap;
 	}
 
 	.mark-done {
