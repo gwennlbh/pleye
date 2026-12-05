@@ -10,7 +10,10 @@ import { traceZipUrl } from '$lib/trace-zip';
 const execFileAsync = promisify(execFile);
 
 const FETCH_TIMEOUT_MS = 30_000;
-const CLI_TIMEOUT_MS = 60_000;
+// Large traces are loaded by the CLI several times over (extraction, then one
+// per `trace console` / `trace attachments` call), so the per-call budget
+// needs to be generous enough for a slow box and a big trace.
+const CLI_TIMEOUT_MS = 180_000;
 const MAX_ZIP_BYTES = 200 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const MAX_CLI_BUFFER = 32 * 1024 * 1024;
@@ -54,6 +57,62 @@ function playwrightCliPath(): string {
 	return path.join(path.dirname(packageJson), 'cli.js');
 }
 
+interface CliFailure {
+	code?: unknown;
+	signal?: unknown;
+	killed?: unknown;
+	stdout?: unknown;
+	stderr?: unknown;
+	message?: unknown;
+}
+
+/**
+ * Builds a human-readable description of a failed `runCli` call. execFile
+ * errors otherwise get reduced to a bare "Command failed" message with the
+ * exit code missing, which makes the server logs nearly useless for diagnosing
+ * the failure in production.
+ */
+export function describeCliError(error: unknown): string {
+	const e = (error ?? {}) as CliFailure;
+	const stderr = typeof e.stderr === 'string' && e.stderr.trim() ? e.stderr.trim() : null;
+	const stdout = typeof e.stdout === 'string' && e.stdout.trim() ? e.stdout.trim() : null;
+	const cap = (s: string) => (s.length > 1000 ? s.slice(0, 1000) + '…' : s);
+
+	const exitCode =
+		e.code !== undefined && e.code !== null && e.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+			? String(e.code)
+			: null;
+
+	let reason: string;
+	if (e.killed && e.signal === 'SIGTERM') {
+		// execFile's timeout kills the child with SIGTERM.
+		reason = `timed out after ${Math.round(CLI_TIMEOUT_MS / 1000)}s`;
+	} else if (e.killed) {
+		// Killed by something else, e.g. SIGKILL on OOM.
+		reason = `process killed (${e.signal ? String(e.signal) : 'unknown signal'})`;
+	} else if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+		reason = `CLI output exceeded the ${Math.round(MAX_CLI_BUFFER / 1024 / 1024)}MB buffer limit`;
+	} else if (exitCode !== null) {
+		reason = `exited with code ${exitCode}`;
+	} else if (e.message != null) {
+		reason = String(e.message);
+	} else {
+		reason = 'failed';
+	}
+
+	// When describing an exit code, also show what the process itself printed:
+	// that is where the actual error is usually recorded. Other failures keep
+	// the stderr-only shape.
+	if (exitCode !== null) {
+		const out = [stderr ? `stderr: ${cap(stderr)}` : null, stdout ? `stdout: ${cap(stdout)}` : null]
+			.filter(Boolean)
+			.join(' | ');
+		return out ? `${reason}: ${out}` : reason;
+	}
+
+	return stderr ? `${reason}: ${cap(stderr)}` : reason;
+}
+
 async function runCli(cwd: string, ...args: string[]): Promise<string> {
 	try {
 		const { stdout } = await execFileAsync(
@@ -67,9 +126,10 @@ async function runCli(cwd: string, ...args: string[]): Promise<string> {
 		);
 		return stdout;
 	} catch (e) {
-		const { code, stderr } = e as { code?: unknown; stderr?: string };
-		const message = typeof stderr === 'string' && stderr.trim() ? stderr.trim() : String(e);
-		throw new Error(`Playwright trace CLI failed (${code ?? 'error'}): ${message}`, { cause: e });
+		throw new Error(
+			`Playwright trace CLI failed (${describeCliError(e)}): trace ${args.join(' ')}`,
+			{ cause: e }
+		);
 	}
 }
 
