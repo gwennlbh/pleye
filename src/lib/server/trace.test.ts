@@ -119,6 +119,7 @@ describe('parseConsoleOutput', () => {
 		const entries = parseConsoleOutput(out);
 		expect(entries).toHaveLength(3);
 		expect(entries[0]).toEqual({
+			id: 0,
 			timestamp: '0:00.500',
 			source: 'browser',
 			level: 'log',

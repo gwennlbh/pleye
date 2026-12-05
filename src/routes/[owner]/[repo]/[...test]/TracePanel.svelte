@@ -9,10 +9,62 @@
 
 	const { resultId }: Props = $props();
 
+	// Console levels we can filter on, in display order. Unknown levels (rare)
+	// still appear as chips, below.
+	const KNOWN_LEVELS = ['error', 'warning', 'info', 'log', 'debug'];
+
+	const levelClass = (level: string) => `level-${level.toLowerCase()}`;
+
 	let open = $state(false);
 	let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
 	let trace = $state<ParsedTrace | null>(null);
 	let errorMessage = $state<string | null>(null);
+	let query = $state('');
+	let hiddenLevels = $state<string[]>([]);
+
+	let panelEl = $state<HTMLElement | undefined>(undefined);
+	let searchInput = $state<HTMLInputElement | undefined>(undefined);
+
+	const consoleEntries = $derived(trace?.console ?? []);
+
+	const levelList = $derived.by(() => {
+		const counts: Record<string, number> = {};
+		const seen: string[] = [];
+		for (const entry of consoleEntries) {
+			counts[entry.level] = (counts[entry.level] ?? 0) + 1;
+			if (!seen.includes(entry.level)) seen.push(entry.level);
+		}
+		const known = KNOWN_LEVELS.filter((l) => l in counts);
+		const unknown = seen.filter((l) => !KNOWN_LEVELS.includes(l)).sort();
+		return [...known, ...unknown].map((level) => ({ level, count: counts[level] }));
+	});
+
+	const filtered = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		return consoleEntries.filter((entry) => {
+			if (hiddenLevels.includes(entry.level)) return false;
+			if (!q) return true;
+			const haystack = `${entry.text} ${entry.location ?? ''}`.toLowerCase();
+			return haystack.includes(q);
+		});
+	});
+
+	const shownCount = $derived(filtered.length);
+	const totalCount = $derived(consoleEntries.length);
+	const isFiltered = $derived(hiddenLevels.length > 0 || query.trim() !== '');
+
+	function toggleLevel(level: string) {
+		if (hiddenLevels.includes(level)) {
+			hiddenLevels = hiddenLevels.filter((l) => l !== level);
+		} else {
+			hiddenLevels = [...hiddenLevels, level];
+		}
+	}
+
+	function resetFilters() {
+		hiddenLevels = [];
+		query = '';
+	}
 
 	async function toggle() {
 		if (open) {
@@ -32,60 +84,129 @@
 			status = 'error';
 		}
 	}
+
+	// Ctrl+F (or Cmd+F on macOS) jumps to the search bar of the first visible
+	// panel — relevant when a page hosts several results.
+	$effect(() => {
+		function onKeydown(e: KeyboardEvent) {
+			if (!(e.ctrlKey || e.metaKey)) return;
+			if (e.key.toLowerCase() !== 'f') return;
+
+			const panels = [...document.querySelectorAll<HTMLElement>('[data-trace-panel]')];
+			const first = panels.find((p) => p.querySelector('.search-input'));
+			if (first !== panelEl) return;
+
+			e.preventDefault();
+			searchInput?.focus();
+			searchInput?.select();
+		}
+
+		window.addEventListener('keydown', onKeydown);
+		return () => window.removeEventListener('keydown', onKeydown);
+	});
 </script>
 
-<button class="parse-button" type="button" onclick={toggle}>
-	{open ? 'Hide trace' : 'Parse trace'}
-</button>
+<div class="trace-panel" data-trace-panel bind:this={panelEl}>
+	<button class="parse-button" type="button" onclick={toggle}>
+		{open ? 'Hide trace' : 'Parse trace'}
+	</button>
 
-{#if open}
-	{#if status === 'loading'}
-		<p class="subdued">Parsing trace…</p>
-	{:else if status === 'error'}
-		<p class="error">Failed to parse trace: {errorMessage}</p>
-	{:else if trace}
-		{#if trace.console.length === 0 && trace.attachments.length === 0}
-			<p class="subdued">No console messages or attachments in this trace.</p>
-		{/if}
+	{#if open}
+		{#if status === 'loading'}
+			<p class="subdued">Parsing trace…</p>
+		{:else if status === 'error'}
+			<p class="error">Failed to parse trace: {errorMessage}</p>
+		{:else if trace}
+			{#if trace.console.length === 0 && trace.attachments.length === 0}
+				<p class="subdued">No console messages or attachments in this trace.</p>
+			{/if}
 
-		{#if trace.console.length > 0}
-			<h4>Console messages <span class="count">({trace.console.length})</span></h4>
-			<ul class="console-list">
-				{#each trace.console as entry (entry.timestamp + '|' + entry.source + '|' + entry.text)}
-					<li>
-						<span class="timestamp">{entry.timestamp}</span>
-						<span class="source">[{entry.source}]</span>
-						<span class="level" class:level-error={entry.level === 'error'}>{entry.level}</span>
-						<span class="text">{entry.text}</span>
-						{#if entry.location}
-							<span class="location">{entry.location}</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
+			{#if trace.console.length > 0}
+				<h4>Console messages <span class="count">({totalCount})</span></h4>
 
-		{#if trace.attachments.length > 0}
-			<h4>Attachments <span class="count">({trace.attachments.length})</span></h4>
-			<ul class="attachments-list">
-				{#each trace.attachments as attachment (attachment.index)}
-					<li>
-						<a
-							href={resolve('/attachment/[resultId=integer]/[index=integer]', {
-								resultId: String(resultId),
-								index: String(attachment.index)
-							})}
-							target="_blank"
-							rel="external">{attachment.name}</a
-						>
-						<span class="content-type">{attachment.contentType}</span>
-						<span class="action">action {attachment.action}</span>
-					</li>
-				{/each}
-			</ul>
+				<div class="console-toolbar">
+					<div class="level-filters" role="group" aria-label="Filter by level">
+						{#each levelList as item (item.level)}
+							<button
+								type="button"
+								class="chip {levelClass(item.level)}"
+								class:chip-off={hiddenLevels.includes(item.level)}
+								aria-pressed={!hiddenLevels.includes(item.level)}
+								title={hiddenLevels.includes(item.level)
+									? `Show ${item.level} messages`
+									: `Hide ${item.level} messages`}
+								onclick={() => toggleLevel(item.level)}
+							>
+								{item.level}
+								<span class="chip-count">{item.count}</span>
+							</button>
+						{/each}
+					</div>
+
+					<div class="search-wrap">
+						<input
+							class="search-input"
+							type="text"
+							placeholder="Search console…"
+							bind:this={searchInput}
+							bind:value={query}
+							aria-label="Search console messages"
+							onkeydown={(e: KeyboardEvent) => {
+								if (e.key === 'Escape') query = '';
+							}}
+						/>
+						<kbd class="search-hint">Ctrl+F</kbd>
+					</div>
+
+					{#if isFiltered}
+						<button type="button" class="reset-button" onclick={resetFilters}>Reset</button>
+					{/if}
+				</div>
+
+				{#if filtered.length === 0}
+					<p class="subdued">No console messages match the current filters.</p>
+				{:else}
+					{#if isFiltered}
+						<p class="subdued count-line">Showing {shownCount} of {totalCount}</p>
+					{/if}
+					<ul class="console-list">
+						{#each filtered as entry (entry.id)}
+							<li class={levelClass(entry.level)}>
+								<span class="timestamp">{entry.timestamp}</span>
+								<span class="source">[{entry.source}]</span>
+								<span class="level">{entry.level}</span>
+								<span class="text">{entry.text}</span>
+								{#if entry.location}
+									<span class="location">{entry.location}</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			{/if}
+
+			{#if trace.attachments.length > 0}
+				<h4>Attachments <span class="count">({trace.attachments.length})</span></h4>
+				<ul class="attachments-list">
+					{#each trace.attachments as attachment (attachment.index)}
+						<li>
+							<a
+								href={resolve('/attachment/[resultId=integer]/[index=integer]', {
+									resultId: String(resultId),
+									index: String(attachment.index)
+								})}
+								target="_blank"
+								rel="external">{attachment.name}</a
+							>
+							<span class="content-type">{attachment.contentType}</span>
+							<span class="action">action {attachment.action}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		{/if}
 	{/if}
-{/if}
+</div>
 
 <style>
 	.parse-button {
@@ -105,6 +226,119 @@
 		font-weight: normal;
 	}
 
+	.console-toolbar {
+		display: flex;
+		align-items: center;
+		gap: 0.75em;
+		flex-wrap: wrap;
+		margin: 0.4em 0 0.2em;
+	}
+
+	.level-filters {
+		display: flex;
+		gap: 0.35em;
+		flex-wrap: wrap;
+	}
+
+	.chip {
+		padding: 0.1em 0.45em;
+		font-size: 0.8em;
+		font-family: inherit;
+		border: 1px solid var(--chip-color, #888);
+		border-radius: 0.4em;
+		background: transparent;
+		color: var(--chip-color, #888);
+		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35em;
+		transition: opacity 0.1s ease;
+	}
+
+	.chip-off {
+		--chip-color: #888;
+		border-color: #888;
+		color: #888;
+		opacity: 0.45;
+		text-decoration: line-through;
+	}
+
+	.chip-count {
+		font-size: 0.85em;
+		opacity: 0.75;
+	}
+
+	.chip.level-error {
+		--chip-color: #dc2626;
+	}
+
+	.chip.level-warning {
+		--chip-color: light-dark(rgb(202, 138, 4), #facc15);
+	}
+
+	.chip.level-info,
+	.chip.level-log {
+		--chip-color: var(--subdued);
+	}
+
+	.chip.level-debug {
+		--chip-color: #888;
+		opacity: 0.7;
+	}
+
+	.search-wrap {
+		display: flex;
+		align-items: center;
+		gap: 0.4em;
+		flex: 1;
+		min-width: 12em;
+	}
+
+	.search-input {
+		flex: 1;
+		padding: 0.2em 0.5em;
+		font-size: 0.85em;
+		font-family: inherit;
+		background: transparent;
+		border: 1px solid #888;
+		border-radius: 0.3em;
+		color: inherit;
+		outline: none;
+	}
+
+	.search-input:focus {
+		border-color: var(--accent, #e939c3);
+	}
+
+	.search-hint {
+		font-size: 0.75em;
+		padding: 0.1em 0.35em;
+		border-radius: 0.3em;
+		border: 1px solid #888;
+		opacity: 0.6;
+		white-space: nowrap;
+	}
+
+	.reset-button {
+		padding: 0.15em 0.5em;
+		font-size: 0.8em;
+		font-family: inherit;
+		border: 1px solid #888;
+		border-radius: 0.3em;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+	}
+
+	.reset-button:hover {
+		background: rgba(128, 128, 128, 0.12);
+	}
+
+	.count-line {
+		margin: 0.2em 0;
+		font-size: 0.8em;
+	}
+
 	.console-list,
 	.attachments-list {
 		margin: 0;
@@ -120,6 +354,29 @@
 		border-bottom: 1px solid var(--muted, #eee);
 	}
 
+	.level-error .level {
+		color: #dc2626;
+		font-weight: bold;
+	}
+
+	.level-warning .level {
+		color: light-dark(rgb(202, 138, 4), #facc15);
+		font-weight: bold;
+	}
+
+	.level-info .level,
+	.level-log .level {
+		color: var(--subdued);
+	}
+
+	.level-debug {
+		opacity: 0.55;
+	}
+
+	.level-debug .level {
+		color: var(--subdued);
+	}
+
 	.timestamp,
 	.source,
 	.location,
@@ -133,11 +390,6 @@
 	.console-list .text {
 		flex: 1;
 		word-break: break-word;
-	}
-
-	.level-error {
-		color: #dc2626;
-		font-weight: bold;
 	}
 
 	.attachments-list a {

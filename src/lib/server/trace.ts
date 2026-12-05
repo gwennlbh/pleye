@@ -16,6 +16,8 @@ const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const MAX_CLI_BUFFER = 32 * 1024 * 1024;
 
 export interface TraceConsoleEntry {
+	/** Stable, unique (per parse) id — used as an each-block key in the UI */
+	id: number;
 	/** Timestamp as printed by the CLI, e.g. `0:00.500` (time since trace start) */
 	timestamp: string;
 	/** `browser`, `stdout` or `stderr` (from the Playwright trace CLI) */
@@ -117,7 +119,7 @@ export function parseConsoleOutput(stdout: string): TraceConsoleEntry[] {
 		const location = restMatch ? restMatch[2] : null;
 		const text = restMatch ? restMatch[1].trimEnd() : rest.trim();
 
-		entries.push({ timestamp, source, level, text, location });
+		entries.push({ id: entries.length, timestamp, source, level, text, location });
 	}
 	return entries;
 }
