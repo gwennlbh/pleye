@@ -156,3 +156,34 @@ export function arrayRemovePrefix<T>(array: T[], prefix: T[]): T[] {
 
 	return array.slice(prefix.length);
 }
+
+/**
+ * Given the names of the test shards in a group, with any common affixes already
+ * trimmed, returns the shard numbers missing between the lowest and the highest
+ * one — or `null` if any of the given names does not parse to an integer (i.e.
+ * these are not numeric test shards, and no placeholders should be shown).
+ */
+export function missingShardNumbers(trimmedNames: string[]): number[] | null {
+	const numbers: number[] = [];
+
+	for (const name of trimmedNames) {
+		const trimmed = name.trim();
+		if (!/^\d+$/.test(trimmed)) return null;
+
+		const number = Number(trimmed);
+		if (!Number.isSafeInteger(number)) return null;
+
+		numbers.push(number);
+	}
+
+	if (numbers.length === 0) return null;
+
+	const present = new Set(numbers);
+	const missing: number[] = [];
+
+	for (let n = Math.min(...numbers); n <= Math.max(...numbers); n++) {
+		if (!present.has(n)) missing.push(n);
+	}
+
+	return missing;
+}
