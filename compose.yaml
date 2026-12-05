@@ -17,7 +17,7 @@ services:
       - drizzle-gateway:/app
   db:
     image: postgres
-    restart: always
+    #restart: always
     ports:
       - 5432:5432
     environment:
