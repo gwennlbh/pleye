@@ -14,6 +14,13 @@
 		locationParts: Array<{ text: string; match: boolean }>;
 	}
 
+	type Row =
+		| { kind: 'hit'; entry: TraceConsoleEntry; hit: SearchHit }
+		| { kind: 'context'; entry: TraceConsoleEntry };
+
+	// How many hidden lines (above and below) each click reveal's, in order.
+	const EXPAND_STEPS = [1, 4, 8, 12, 20];
+
 	const { resultId }: Props = $props();
 
 	// Console levels we can filter on, in display order. Unknown levels (rare)
@@ -50,6 +57,8 @@
 	let errorMessage = $state<string | null>(null);
 	let query = $state('');
 	let hiddenLevels = $state<string[]>([]);
+	// Entry id -> context radius (hidden lines shown above/below the line)
+	let expanded = $state<Record<number, number>>({});
 
 	const consoleEntries = $derived(trace?.console ?? []);
 
@@ -103,6 +112,80 @@
 	const shownCount = $derived(hits.length);
 	const totalCount = $derived(consoleEntries.length);
 	const isFiltered = $derived(hiddenLevels.length > 0 || query.trim() !== '');
+
+	// The visible list: hits (filtered) interleaved with the hidden context
+	// lines revealed by expanding a hit. Each line is keyed by entry.id, so hit
+	// and context rows are globally unique.
+	const rows = $derived.by((): Row[] => {
+		const isHit = (entry: TraceConsoleEntry) => hits.some((h) => h.entry.id === entry.id);
+
+		// Hidden neighbors of expanded hits, in reveal order.
+		const contextIds: number[] = [];
+		if (isFiltered) {
+			for (const hit of hits) {
+				const radius = expanded[hit.entry.id] ?? 0;
+				if (radius <= 0) continue;
+				const idx = consoleEntries.findIndex((e) => e.id === hit.entry.id);
+				if (idx === -1) continue;
+				let above = 0;
+				let below = 0;
+				for (let j = idx - 1; j >= 0 && above < radius; j--) {
+					const e = consoleEntries[j];
+					if (!isHit(e)) {
+						contextIds.push(e.id);
+						above++;
+					}
+				}
+				for (let j = idx + 1; j < consoleEntries.length && below < radius; j++) {
+					const e = consoleEntries[j];
+					if (!isHit(e)) {
+						contextIds.push(e.id);
+						below++;
+					}
+				}
+			}
+		}
+
+		const out: Row[] = [];
+		const emitted: number[] = [];
+		for (const entry of consoleEntries) {
+			const hit = hits.find((h) => h.entry.id === entry.id);
+			if (hit) {
+				out.push({ kind: 'hit', entry, hit });
+			} else if (contextIds.includes(entry.id) && !emitted.includes(entry.id)) {
+				out.push({ kind: 'context', entry });
+				emitted.push(entry.id);
+			}
+		}
+		return out;
+	});
+
+	const contextCount = $derived(rows.filter((r) => r.kind === 'context').length);
+
+	// Clicking a line reveals more context around it: 1 above/below, then 4/4,
+	// 8/8, 12/12 and 20/20. Shift-click and double-click reset to 0.
+	function onExpandClick(event: MouseEvent, entryId: number) {
+		if (!isFiltered) return;
+		if (event.shiftKey) {
+			deleteExpanded(entryId);
+			return;
+		}
+		const current = expanded[entryId] ?? 0;
+		const next = EXPAND_STEPS.find((s) => s > current) ?? current;
+		if (next !== current) expanded = { ...expanded, [entryId]: next };
+	}
+
+	function onExpandDblclick(entryId: number) {
+		if (!isFiltered) return;
+		deleteExpanded(entryId);
+	}
+
+	function deleteExpanded(entryId: number) {
+		if (!(entryId in expanded)) return;
+		const next = { ...expanded };
+		delete next[entryId];
+		expanded = next;
+	}
 
 	function toggleLevel(level: string) {
 		if (hiddenLevels.includes(level)) {
@@ -213,25 +296,58 @@
 					<p class="subdued">No console messages match the current filters.</p>
 				{:else}
 					{#if isFiltered}
-						<p class="subdued count-line">Showing {shownCount} of {totalCount}</p>
+						<p class="subdued count-line">
+							Showing {shownCount} of {totalCount}
+							{#if contextCount > 0}<span class="context-count">· +{contextCount} context</span
+								>{/if}
+						</p>
 					{/if}
 					<ul class="console-list">
-						{#each hits as hit (hit.entry.id)}
-							<li class={levelClass(hit.entry.level)}>
-								<span class="timestamp">{hit.entry.timestamp}</span>
-								<span class="source">[{hit.entry.source}]</span>
-								<span class="level">{hit.entry.level}</span>
-								<span class="text">
-									{#each hit.textParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
-											>{:else}{part.text}{/if}{/each}
-								</span>
-								{#if hit.entry.location}
-									<span class="location">
-										{#each hit.locationParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
+						{#each rows as row (row.entry.id)}
+							{#if row.kind === 'hit'}
+								{@const radius = expanded[row.entry.id] ?? 0}
+								<li
+									class="console-row {levelClass(row.entry.level)}"
+									class:expanded={radius > 0}
+									class:clickable={isFiltered}
+									role="presentation"
+									title={isFiltered
+										? 'Click to reveal more context · shift-click / double-click to collapse'
+										: undefined}
+									onclick={(e: MouseEvent) => onExpandClick(e, row.entry.id)}
+									ondblclick={() => onExpandDblclick(row.entry.id)}
+								>
+									<span class="timestamp">{row.entry.timestamp}</span>
+									<span class="source">[{row.entry.source}]</span>
+									<span class="level">{row.entry.level}</span>
+									<span class="text">
+										{#each row.hit.textParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
 												>{:else}{part.text}{/if}{/each}
 									</span>
-								{/if}
-							</li>
+									{#if row.entry.location}
+										<span class="location">
+											{#each row.hit.locationParts as part, i (i)}{#if part.match}<mark
+														>{part.text}</mark
+													>{:else}{part.text}{/if}{/each}
+										</span>
+									{/if}
+									{#if isFiltered}
+										<span class="expand-hint" aria-hidden="true"
+											>{radius > 0 ? `+${radius}` : '+'}</span
+										>
+									{/if}
+								</li>
+							{:else}
+								<li class="console-row context {levelClass(row.entry.level)}">
+									<span class="timestamp">{row.entry.timestamp}</span>
+									<span class="source">[{row.entry.source}]</span>
+									<span class="level">{row.entry.level}</span>
+									<span class="text">{row.entry.text}</span>
+									{#if row.entry.location}
+										<span class="location">{row.entry.location}</span>
+									{/if}
+								</li>
+							{/if}
 						{/each}
 					</ul>
 				{/if}
@@ -404,6 +520,42 @@
 		align-items: baseline;
 		padding: 0.2em 0;
 		border-bottom: 1px solid var(--muted, #eee);
+	}
+
+	.console-row.clickable {
+		cursor: pointer;
+		border-radius: 0.3em;
+	}
+
+	.console-row.clickable:hover {
+		background: rgba(128, 128, 128, 0.1);
+	}
+
+	.console-row.expanded {
+		background: rgba(128, 128, 128, 0.07);
+	}
+
+	.console-row.context {
+		opacity: 0.5;
+		border-bottom-style: dashed;
+	}
+
+	.expand-hint {
+		margin-left: auto;
+		color: var(--subdued, #888);
+		font-size: 0.8em;
+		font-weight: bold;
+		opacity: 0;
+		transition: opacity 0.1s ease;
+	}
+
+	.console-row.clickable:hover .expand-hint,
+	.console-row.expanded .expand-hint {
+		opacity: 0.8;
+	}
+
+	.context-count {
+		opacity: 0.85;
 	}
 
 	mark {
