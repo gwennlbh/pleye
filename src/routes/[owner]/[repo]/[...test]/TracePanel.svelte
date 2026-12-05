@@ -1,10 +1,17 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { traceOfResult } from './data.remote.js';
-	import type { ParsedTrace } from '$lib/server/trace.js';
+	import type { ParsedTrace, TraceConsoleEntry } from '$lib/server/trace.js';
+	import Fuse from 'fuse.js';
 
 	interface Props {
 		resultId: number;
+	}
+
+	interface SearchHit {
+		entry: TraceConsoleEntry;
+		textParts: Array<{ text: string; match: boolean }>;
+		locationParts: Array<{ text: string; match: boolean }>;
 	}
 
 	const { resultId }: Props = $props();
@@ -15,15 +22,34 @@
 
 	const levelClass = (level: string) => `level-${level.toLowerCase()}`;
 
+	// Splits `text` into matched and unmatched parts, using fuse's match indices
+	// ([start, end], end inclusive).
+	function splitHighlight(
+		text: string,
+		indices: ReadonlyArray<[number, number]> | undefined
+	): Array<{ text: string; match: boolean }> {
+		if (!indices || indices.length === 0) return [{ text, match: false }];
+		const parts: Array<{ text: string; match: boolean }> = [];
+		let pos = 0;
+		for (const [start, end] of [...indices].sort((a, b) => a[0] - b[0])) {
+			const startIdx = Math.max(0, start);
+			const endIdx = Math.min(end, text.length - 1);
+			if (endIdx < startIdx) continue;
+			if (startIdx > pos) parts.push({ text: text.slice(pos, startIdx), match: false });
+			parts.push({ text: text.slice(startIdx, endIdx + 1), match: true });
+			pos = Math.max(pos, endIdx + 1);
+		}
+		if (pos < text.length) parts.push({ text: text.slice(pos), match: false });
+		if (parts.length === 0) parts.push({ text, match: false });
+		return parts;
+	}
+
 	let open = $state(false);
 	let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
 	let trace = $state<ParsedTrace | null>(null);
 	let errorMessage = $state<string | null>(null);
 	let query = $state('');
 	let hiddenLevels = $state<string[]>([]);
-
-	let panelEl = $state<HTMLElement | undefined>(undefined);
-	let searchInput = $state<HTMLInputElement | undefined>(undefined);
 
 	const consoleEntries = $derived(trace?.console ?? []);
 
@@ -39,17 +65,42 @@
 		return [...known, ...unknown].map((level) => ({ level, count: counts[level] }));
 	});
 
-	const filtered = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		return consoleEntries.filter((entry) => {
-			if (hiddenLevels.includes(entry.level)) return false;
-			if (!q) return true;
-			const haystack = `${entry.text} ${entry.location ?? ''}`.toLowerCase();
-			return haystack.includes(q);
+	// Console entries passing the level filter, searched with fuse.js. Timeline
+	// order is kept (no score sorting), so matches highlight in place.
+	const hits = $derived.by((): SearchHit[] => {
+		const base = consoleEntries.filter((entry) => !hiddenLevels.includes(entry.level));
+		const q = query.trim();
+		if (!q) {
+			return base.map((entry) => ({
+				entry,
+				textParts: [{ text: entry.text, match: false }],
+				locationParts: entry.location ? [{ text: entry.location, match: false }] : []
+			}));
+		}
+		const view = base.map((entry) => ({
+			entry,
+			text: entry.text,
+			location: entry.location ?? ''
+		}));
+		const fuse = new Fuse(view, {
+			keys: ['text', 'location'],
+			threshold: 0.35,
+			includeMatches: true,
+			ignoreLocation: true,
+			shouldSort: false
+		});
+		return fuse.search(q).map(({ item, matches }) => {
+			const textMatch = matches?.find((m) => m.key === 'text');
+			const locationMatch = matches?.find((m) => m.key === 'location');
+			return {
+				entry: item.entry,
+				textParts: splitHighlight(item.entry.text, textMatch?.indices),
+				locationParts: item.location ? splitHighlight(item.location, locationMatch?.indices) : []
+			};
 		});
 	});
 
-	const shownCount = $derived(filtered.length);
+	const shownCount = $derived(hits.length);
 	const totalCount = $derived(consoleEntries.length);
 	const isFiltered = $derived(hiddenLevels.length > 0 || query.trim() !== '');
 
@@ -87,26 +138,22 @@
 
 	// Ctrl+F (or Cmd+F on macOS) jumps to the search bar of the first visible
 	// panel — relevant when a page hosts several results.
-	$effect(() => {
-		function onKeydown(e: KeyboardEvent) {
-			if (!(e.ctrlKey || e.metaKey)) return;
-			if (e.key.toLowerCase() !== 'f') return;
+	function onPanelKeydown(e: KeyboardEvent) {
+		if (!(e.ctrlKey || e.metaKey)) return;
+		if (e.key.toLowerCase() !== 'f') return;
 
-			const panels = [...document.querySelectorAll<HTMLElement>('[data-trace-panel]')];
-			const first = panels.find((p) => p.querySelector('.search-input'));
-			if (first !== panelEl) return;
+		const panels = [...document.querySelectorAll<HTMLElement>('[data-trace-panel]')];
+		const first = panels.find((p) => p.querySelector('.search-input'));
+		if (!first) return;
 
-			e.preventDefault();
-			searchInput?.focus();
-			searchInput?.select();
-		}
-
-		window.addEventListener('keydown', onKeydown);
-		return () => window.removeEventListener('keydown', onKeydown);
-	});
+		e.preventDefault();
+		const input = first.querySelector<HTMLInputElement>('.search-input');
+		input?.focus();
+		input?.select();
+	}
 </script>
 
-<div class="trace-panel" data-trace-panel bind:this={panelEl}>
+<div class="trace-panel" data-trace-panel role="presentation" onkeydown={onPanelKeydown}>
 	<button class="parse-button" type="button" onclick={toggle}>
 		{open ? 'Hide trace' : 'Parse trace'}
 	</button>
@@ -148,7 +195,6 @@
 							class="search-input"
 							type="text"
 							placeholder="Search console…"
-							bind:this={searchInput}
 							bind:value={query}
 							aria-label="Search console messages"
 							onkeydown={(e: KeyboardEvent) => {
@@ -163,21 +209,27 @@
 					{/if}
 				</div>
 
-				{#if filtered.length === 0}
+				{#if hits.length === 0}
 					<p class="subdued">No console messages match the current filters.</p>
 				{:else}
 					{#if isFiltered}
 						<p class="subdued count-line">Showing {shownCount} of {totalCount}</p>
 					{/if}
 					<ul class="console-list">
-						{#each filtered as entry (entry.id)}
-							<li class={levelClass(entry.level)}>
-								<span class="timestamp">{entry.timestamp}</span>
-								<span class="source">[{entry.source}]</span>
-								<span class="level">{entry.level}</span>
-								<span class="text">{entry.text}</span>
-								{#if entry.location}
-									<span class="location">{entry.location}</span>
+						{#each hits as hit (hit.entry.id)}
+							<li class={levelClass(hit.entry.level)}>
+								<span class="timestamp">{hit.entry.timestamp}</span>
+								<span class="source">[{hit.entry.source}]</span>
+								<span class="level">{hit.entry.level}</span>
+								<span class="text">
+									{#each hit.textParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
+											>{:else}{part.text}{/if}{/each}
+								</span>
+								{#if hit.entry.location}
+									<span class="location">
+										{#each hit.locationParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
+												>{:else}{part.text}{/if}{/each}
+									</span>
 								{/if}
 							</li>
 						{/each}
@@ -352,6 +404,13 @@
 		align-items: baseline;
 		padding: 0.2em 0;
 		border-bottom: 1px solid var(--muted, #eee);
+	}
+
+	mark {
+		background: light-dark(#ffe066, rgba(250, 204, 21, 0.4));
+		color: inherit;
+		padding: 0 0.1em;
+		border-radius: 0.15em;
 	}
 
 	.level-error .level {
