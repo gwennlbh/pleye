@@ -8,7 +8,12 @@
 	import { commitURL, userProfileURL, workflowJobURL, workflowRunURL } from '$lib/github.js';
 	import StatusIcon from '$lib/StatusIcon.svelte';
 	import { aggregateRunResults, aggregateTestrunOutcomes, testrunIsOngoing } from '$lib/status.js';
-	import { clamp, commonPrefixAndSuffixTrimmer, smartStringCompare } from '$lib/utils.js';
+	import {
+		clamp,
+		commonPrefixAndSuffixTrimmer,
+		missingShardNumbers,
+		smartStringCompare
+	} from '$lib/utils.js';
 	import {
 		compareDesc as compareDatesDesc,
 		compareAsc as compareDatesAsc,
@@ -100,7 +105,7 @@
 		</span>
 	</h2>
 
-	{@render list(ongoing, true)}
+	{@render list(ongoing, true, true)}
 </section>
 
 <section>
@@ -178,7 +183,11 @@
 	{@render list(completed)}
 </section>
 
-{#snippet list(groupedRuns: typeof ongoing | typeof completed, openDetails = false)}
+{#snippet list(
+	groupedRuns: typeof ongoing | typeof completed,
+	openDetails = false,
+	fillMissingShards = false
+)}
 	<ul>
 		{#each groupedRuns as [runId, runs] (runId)}
 			{@const { commitSha, commitTitle, commitAuthorUsername, commitAuthorName } = runs[0]}
@@ -198,6 +207,14 @@
 						[name, runs.toSorted((a, b) => compareDatesAsc(a.startedAt, b.startedAt))] as const
 				)
 				.toSorted(([a], [b]) => smartStringCompare(jobNameTrimmer(a), jobNameTrimmer(b)))}
+
+			{@const trimmedShardNames = runsByJobName.map(([jobName]) => jobNameTrimmer(jobName).trim())}
+			{@const shardNumbers = fillMissingShards
+				? trimmedShardNames.map((name) => (/^\d+$/.test(name) ? Number(name) : null))
+				: trimmedShardNames.map(() => null)}
+			{@const missingShards = shardNumbers.every((n) => n !== null)
+				? missingShardNumbers(trimmedShardNames)
+				: null}
 
 			{@const outcome = aggregateRunResults(runsByJobName.map(([, attempts]) => attempts.at(-1)!))}
 
@@ -276,7 +293,19 @@
 					</summary>
 
 					<ul>
-						{#each runsByJobName as [jobName, runs] (jobName)}
+						{#each runsByJobName as [jobName, runs], index (jobName)}
+							{@const shardNumber = shardNumbers[index]}
+							{@const prevShardNumber = index > 0 ? shardNumbers[index - 1] : null}
+							{#if missingShards && shardNumber !== null && prevShardNumber !== null}
+								{#each missingShards as placeholderNumber (placeholderNumber)}
+									{#if placeholderNumber > prevShardNumber && placeholderNumber < shardNumber}
+										<li class="testrun placeholder" title="Shard not started yet">
+											<span class="job-name subdued">[{placeholderNumber}]</span>
+											<span class="subdued">not yet there...</span>
+										</li>
+									{/if}
+								{/each}
+							{/if}
 							{@const hasReruns = runs.length > 1}
 							{#if hasReruns}
 								<li class="testrun reruns-header">
@@ -552,6 +581,10 @@
 		.job-name {
 			width: calc(var(--job-name-length) * 1ch + 2ch);
 		}
+	}
+
+	li.placeholder {
+		opacity: 0.5;
 	}
 
 	/*li:not(:hover):not(:focus) .step {
