@@ -91,11 +91,11 @@ function zip(entries: { name: string; data: Buffer }[]): Buffer {
 	return Buffer.concat([...chunks, centralBuf, eocd]);
 }
 
-const TRACE_TRACE = `{"type":"context-options","version":10,"origin":"testRunner","browserName":"chromium","platform":"linux","playwrightVersion":"1.61.1","title":"demo test","wallTime":1750000000000,"monotonicTime":1000000,"sdkLanguage":"javascript","options":{"viewport":{"width":1280,"height":800},"isMobile":false,"deviceScaleFactor":1}}
+const TRACE_TRACE = `{"type":"context-options","version":8,"origin":"testRunner","browserName":"chromium","platform":"linux","playwrightVersion":"1.61.1","title":"demo test","wallTime":1750000000000,"monotonicTime":1000000,"sdkLanguage":"javascript","options":{"viewport":{"width":1280,"height":800},"isMobile":false,"deviceScaleFactor":1}}
 {"type":"console","time":1000500,"messageType":"log","text":"Hello world","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":42,"columnNumber":8},"pageId":"page1"}
 {"type":"console","time":1001000,"messageType":"error","text":"Something failed","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":88,"columnNumber":3},"pageId":"page1"}
 {"type":"stderr","text":"warning happened","timestamp":1001500}
-{"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","file":"resources/hello.txt"}]}
+{"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","sha1":"d428e6004b0e102ba7b6d69549974bbd271f7be0"}]}
 `;
 
 const ATTACHMENT_CONTENT = 'hello from the attachment';
@@ -103,7 +103,10 @@ const ATTACHMENT_CONTENT = 'hello from the attachment';
 function makeTraceZip(): Buffer {
 	return zip([
 		{ name: 'trace.trace', data: Buffer.from(TRACE_TRACE, 'utf8') },
-		{ name: 'resources/hello.txt', data: Buffer.from(ATTACHMENT_CONTENT, 'utf8') }
+		{
+			name: 'resources/d428e6004b0e102ba7b6d69549974bbd271f7be0',
+			data: Buffer.from(ATTACHMENT_CONTENT, 'utf8')
+		}
 	]);
 }
 
