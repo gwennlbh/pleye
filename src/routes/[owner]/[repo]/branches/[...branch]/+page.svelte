@@ -301,7 +301,7 @@
 									{#if placeholderNumber > prevShardNumber && placeholderNumber < shardNumber}
 										<li class="testrun placeholder" title="Shard not started yet">
 											<span class="job-name subdued">[{placeholderNumber}]</span>
-											<span class="subdued">waiting...</span>
+											<span class="subdued">not yet there...</span>
 										</li>
 									{/if}
 								{/each}
