@@ -2,6 +2,7 @@ import { query } from '$app/server';
 import { parseTestPathParam } from '$lib/params';
 import { db } from '$lib/server/db';
 import * as tables from '$lib/server/db/schema';
+import { parseTrace } from '$lib/server/trace';
 import { uniqueById } from '$lib/utils';
 import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
@@ -75,3 +76,18 @@ export const runsOfTest = query(
 		return Map.groupBy(testruns, (tr) => tr.run.pullRequestNumber || tr.run.branch);
 	}
 );
+
+export const traceOfResult = query(type({ resultId: 'number' }), async ({ resultId }) => {
+	const result = await db.query.results.findFirst({
+		where: eq(tables.results.id, resultId)
+	});
+	if (!result) error(404, 'Result not found');
+
+	// Trace content is derived from the stored trace viewer URL, so we don't let
+	// clients pick any arbitrary URL to fetch.
+	if (!result.traceViewerUrl) {
+		return { console: [], attachments: [] };
+	}
+
+	return parseTrace(result.traceViewerUrl);
+});
