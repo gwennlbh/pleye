@@ -3,7 +3,13 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { rm } from 'node:fs/promises';
 
-import { extractAttachment, parseAttachmentsOutput, parseConsoleOutput, parseTrace } from './trace';
+import {
+	describeCliError,
+	extractAttachment,
+	parseAttachmentsOutput,
+	parseConsoleOutput,
+	parseTrace
+} from './trace';
 
 // ---------------------------------------------------------------------------
 // Minimal in-memory ZIP writer (store method, no compression). Only what the
@@ -111,6 +117,61 @@ function makeTraceZip(): Buffer {
 }
 
 // ---------------------------------------------------------------------------
+
+describe('describeCliError', () => {
+	it('describes a killed (timed out) child', () => {
+		const error = Object.assign(
+			new Error(
+				'Command failed: /bin/bun /app/node_modules/playwright/cli.js trace open /tmp/zip.zip'
+			),
+			{
+				code: null,
+				killed: true,
+				signal: 'SIGTERM',
+				stderr: ''
+			}
+		);
+
+		expect(describeCliError(error)).toBe('timed out after 180s');
+	});
+
+	it('describes a child killed for another reason, e.g. OOM', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: null,
+			killed: true,
+			signal: 'SIGKILL',
+			stderr: ''
+		});
+
+		expect(describeCliError(error)).toBe('process killed (SIGKILL)');
+	});
+
+	it('includes stderr for a non-zero exit', () => {
+		const error = Object.assign(new Error('Command failed'), {
+			code: 1,
+			stderr: 'TraceVersionError: The trace was created by a newer version of Playwright'
+		});
+
+		expect(describeCliError(error)).toBe(
+			'exited with code 1: TraceVersionError: The trace was created by a newer version of Playwright'
+		);
+	});
+
+	it('describes a maxBuffer overflow', () => {
+		const error = Object.assign(new Error('stdout maxBuffer length exceeded'), {
+			code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+			stderr: ''
+		});
+
+		expect(describeCliError(error)).toBe('CLI output exceeded the 32MB buffer limit');
+	});
+
+	it('falls back to the raw error message', () => {
+		const error = Object.assign(new Error('some unexpected error'), { stderr: '' });
+
+		expect(describeCliError(error)).toBe('some unexpected error');
+	});
+});
 
 describe('parseConsoleOutput', () => {
 	it('parses browser and stderr entries with locations', () => {
