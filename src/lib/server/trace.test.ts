@@ -1,0 +1,280 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { rm } from 'node:fs/promises';
+
+import { extractAttachment, parseAttachmentsOutput, parseConsoleOutput, parseTrace } from './trace';
+
+// ---------------------------------------------------------------------------
+// Minimal in-memory ZIP writer (store method, no compression). Only what the
+// integration test below needs — just enough to package a trace fixture.
+// ---------------------------------------------------------------------------
+
+let crcTable: Uint32Array | null = null;
+function makeCrcTable(): Uint32Array {
+	const table = new Uint32Array(256);
+	for (let i = 0; i < 256; i++) {
+		let c = i;
+		for (let j = 0; j < 8; j++) {
+			c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+		}
+		table[i] = c >>> 0;
+	}
+	return table;
+}
+
+function crc32(buf: Buffer): number {
+	crcTable ??= makeCrcTable();
+	let crc = 0xffffffff;
+	for (let i = 0; i < buf.length; i++) {
+		crc = crcTable[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
+	}
+	return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zip(entries: { name: string; data: Buffer }[]): Buffer {
+	const chunks: Buffer[] = [];
+	const central: Buffer[] = [];
+	let offset = 0;
+	for (const entry of entries) {
+		const name = Buffer.from(entry.name, 'utf8');
+		const crc = crc32(entry.data);
+
+		const local = Buffer.alloc(30);
+		local.writeUInt32LE(0x04034b50, 0);
+		local.writeUInt16LE(20, 4); // version needed
+		local.writeUInt16LE(0, 6); // flags
+		local.writeUInt16LE(0, 8); // method: store
+		local.writeUInt16LE(0, 10); // time
+		local.writeUInt16LE(0, 12); // date
+		local.writeUInt32LE(crc, 14);
+		local.writeUInt32LE(entry.data.length, 18);
+		local.writeUInt32LE(entry.data.length, 22);
+		local.writeUInt16LE(name.length, 26);
+		local.writeUInt16LE(0, 28); // extra length
+		chunks.push(local, name, entry.data);
+
+		const centralEntry = Buffer.alloc(46);
+		centralEntry.writeUInt32LE(0x02014b50, 0);
+		centralEntry.writeUInt16LE(20, 4); // version made by
+		centralEntry.writeUInt16LE(20, 6); // version needed
+		centralEntry.writeUInt16LE(0, 8); // flags
+		centralEntry.writeUInt16LE(0, 10); // method
+		centralEntry.writeUInt16LE(0, 12); // time
+		centralEntry.writeUInt16LE(0, 14); // date
+		centralEntry.writeUInt32LE(crc, 16);
+		centralEntry.writeUInt32LE(entry.data.length, 20);
+		centralEntry.writeUInt32LE(entry.data.length, 24);
+		centralEntry.writeUInt16LE(name.length, 28);
+		centralEntry.writeUInt16LE(0, 30); // extra
+		centralEntry.writeUInt16LE(0, 32); // comment
+		centralEntry.writeUInt16LE(0, 34); // disk number
+		centralEntry.writeUInt16LE(0, 36); // internal attrs
+		centralEntry.writeUInt32LE(0, 38); // external attrs
+		centralEntry.writeUInt32LE(offset, 42);
+		central.push(centralEntry, name);
+
+		offset += 30 + name.length + entry.data.length;
+	}
+
+	const centralBuf = Buffer.concat(central);
+	const eocd = Buffer.alloc(22);
+	eocd.writeUInt32LE(0x06054b50, 0);
+	eocd.writeUInt16LE(0, 4); // disk
+	eocd.writeUInt16LE(0, 6); // central dir disk
+	eocd.writeUInt16LE(entries.length, 8);
+	eocd.writeUInt16LE(entries.length, 10);
+	eocd.writeUInt32LE(centralBuf.length, 12);
+	eocd.writeUInt32LE(offset, 16);
+	eocd.writeUInt16LE(0, 20); // comment length
+
+	return Buffer.concat([...chunks, centralBuf, eocd]);
+}
+
+const TRACE_TRACE = `{"type":"context-options","version":10,"origin":"testRunner","browserName":"chromium","platform":"linux","playwrightVersion":"1.61.1","title":"demo test","wallTime":1750000000000,"monotonicTime":1000000,"sdkLanguage":"javascript","options":{"viewport":{"width":1280,"height":800},"isMobile":false,"deviceScaleFactor":1}}
+{"type":"console","time":1000500,"messageType":"log","text":"Hello world","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":42,"columnNumber":8},"pageId":"page1"}
+{"type":"console","time":1001000,"messageType":"error","text":"Something failed","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":88,"columnNumber":3},"pageId":"page1"}
+{"type":"stderr","text":"warning happened","timestamp":1001500}
+{"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","file":"resources/hello.txt"}]}
+`;
+
+const ATTACHMENT_CONTENT = 'hello from the attachment';
+
+function makeTraceZip(): Buffer {
+	return zip([
+		{ name: 'trace.trace', data: Buffer.from(TRACE_TRACE, 'utf8') },
+		{ name: 'resources/hello.txt', data: Buffer.from(ATTACHMENT_CONTENT, 'utf8') }
+	]);
+}
+
+// ---------------------------------------------------------------------------
+
+describe('parseConsoleOutput', () => {
+	it('parses browser and stderr entries with locations', () => {
+		const out = `  0:00.500  [browser]  log      Hello world  test.ts:42
+  0:01.000  [browser]  error    Something failed  test.ts:88
+  0:01.500  [stderr]   error    warning happened
+`;
+
+		const entries = parseConsoleOutput(out);
+		expect(entries).toHaveLength(3);
+		expect(entries[0]).toEqual({
+			timestamp: '0:00.500',
+			source: 'browser',
+			level: 'log',
+			text: 'Hello world',
+			location: 'test.ts:42'
+		});
+		expect(entries[1]).toMatchObject({
+			timestamp: '0:01.000',
+			source: 'browser',
+			level: 'error',
+			text: 'Something failed',
+			location: 'test.ts:88'
+		});
+		expect(entries[2]).toMatchObject({
+			source: 'stderr',
+			level: 'error',
+			text: 'warning happened',
+			location: null
+		});
+	});
+
+	it('returns an empty list for empty or missing output', () => {
+		expect(parseConsoleOutput('  No console entries\n')).toEqual([]);
+		expect(parseConsoleOutput('')).toEqual([]);
+		expect(parseConsoleOutput('\n\n  \n')).toEqual([]);
+	});
+
+	it('skips lines that do not match the expected shape', () => {
+		const out = `  0:00.500  [browser]  log      Hello world  test.ts:42
+garbage line
+  0:00.600  [browser]  error    unparsable\n`;
+		const entries = parseConsoleOutput(out);
+		expect(entries).toHaveLength(2);
+		expect(entries[1].text).toBe('unparsable');
+	});
+});
+
+describe('parseAttachmentsOutput', () => {
+	it('parses rows with a 1-based ordinal', () => {
+		const out = `     # Name                                     Content-Type                   Action
+  ──── ──────────────────────────────────────── ────────────────────────────── ────────
+    1. hello.txt                                text/plain                     1
+    2. screenshot.png                           image/png                      3
+`;
+
+		const attachments = parseAttachmentsOutput(out);
+		expect(attachments).toHaveLength(2);
+		expect(attachments[0]).toEqual({
+			index: 1,
+			name: 'hello.txt',
+			contentType: 'text/plain',
+			action: '1'
+		});
+		expect(attachments[1]).toEqual({
+			index: 2,
+			name: 'screenshot.png',
+			contentType: 'image/png',
+			action: '3'
+		});
+	});
+
+	it('handles names with spaces', () => {
+		const out = `     # Name                                     Content-Type                   Action
+  ──── ──────────────────────────────────────── ────────────────────────────── ────────
+    1. my screenshot.png                        image/png                      2
+`;
+
+		const attachments = parseAttachmentsOutput(out);
+		expect(attachments).toEqual([
+			{ index: 1, name: 'my screenshot.png', contentType: 'image/png', action: '2' }
+		]);
+	});
+
+	it('returns an empty list when there are no attachments', () => {
+		expect(parseAttachmentsOutput('  No attachments\n')).toEqual([]);
+		expect(parseAttachmentsOutput('')).toEqual([]);
+	});
+
+	it('skips malformed lines', () => {
+		const out = `    1. hello.txt                                text/plain                     1
+not a row
+    2.                                                                         3
+`;
+
+		const attachments = parseAttachmentsOutput(out);
+		expect(attachments).toHaveLength(1);
+		expect(attachments[0].name).toBe('hello.txt');
+	});
+});
+
+describe('parseTrace (integration)', () => {
+	let server: Server | null = null;
+	let tmpDir: string | null = null;
+
+	afterEach(async () => {
+		for (const close of [server]) {
+			if (close) await new Promise<void>((resolve) => close.close(() => resolve()));
+		}
+		server = null;
+		if (tmpDir) {
+			await rm(tmpDir, { recursive: true, force: true });
+			tmpDir = null;
+		}
+	});
+
+	async function serveZip() {
+		const buf = makeTraceZip();
+		server = createServer((req, res) => {
+			res.writeHead(200, {
+				'Content-Type': 'application/zip',
+				'Content-Length': buf.length
+			});
+			res.end(buf);
+		});
+		await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+		const address = server.address() as AddressInfo;
+		return `http://127.0.0.1:${address.port}`;
+	}
+
+	it('parses a trace zip served over HTTP', async () => {
+		const origin = await serveZip();
+		const viewerUrl = `${origin}/viewer?trace=${encodeURIComponent('/trace.zip')}`;
+
+		const parsed = await parseTrace(viewerUrl);
+
+		expect(parsed.console.length).toBeGreaterThanOrEqual(3);
+		expect(parsed.console[0]).toMatchObject({
+			source: 'browser',
+			level: 'log',
+			text: 'Hello world'
+		});
+		expect(parsed.console.some((e) => e.text === 'Something failed')).toBe(true);
+		expect(parsed.console.some((e) => e.source === 'stderr' && e.text === 'warning happened')).toBe(
+			true
+		);
+
+		expect(parsed.attachments).toHaveLength(1);
+		expect(parsed.attachments[0]).toMatchObject({
+			index: 1,
+			name: 'hello.txt',
+			contentType: 'text/plain'
+		});
+	});
+
+	it('extracts a single attachment', async () => {
+		const origin = await serveZip();
+		const viewerUrl = `${origin}/viewer?trace=${encodeURIComponent('/trace.zip')}`;
+
+		const attachment = await extractAttachment(viewerUrl, 1);
+		expect(attachment.name).toBe('hello.txt');
+		expect(attachment.contentType).toBe('text/plain');
+		expect(attachment.data.toString('utf8')).toBe(ATTACHMENT_CONTENT);
+	});
+
+	it('rejects with a useful error when the zip is unreachable', async () => {
+		// Closed port on localhost: connection refused.
+		await expect(parseTrace('http://127.0.0.1:1/viewer?trace=%2Ftrace.zip')).rejects.toThrow();
+	});
+});

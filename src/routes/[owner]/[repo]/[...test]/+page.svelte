@@ -16,6 +16,7 @@
 	import { projectsOfRepo } from '../data.remote.js';
 	import { formatDistanceToNow, formatDistanceToNowStrict } from 'date-fns';
 	import RelativeTime from '$lib/RelativeTime.svelte';
+	import TracePanel from './TracePanel.svelte';
 
 	const { params, data } = $props();
 	const { test, repo, testruns: runs } = $derived(data);
@@ -186,6 +187,9 @@
 												</li>
 											{/each}
 										</ul>
+									{#if traceViewerUrl}
+										<TracePanel resultId={id} />
+									{/if}
 									</li>
 								{/each}
 							</ul>
