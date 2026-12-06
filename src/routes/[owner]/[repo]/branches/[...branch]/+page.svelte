@@ -564,7 +564,7 @@
 		overflow-x: hidden;
 		width: 100%;
 
-		& > :not(.failures) {
+		progress {
 			align-self: center;
 		}
 
