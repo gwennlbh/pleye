@@ -3,6 +3,9 @@
 	import { traceOfResult } from './data.remote.js';
 	import type { ParsedTrace, TraceConsoleEntry } from '$lib/server/trace.js';
 	import Fuse from 'fuse.js';
+	import { on } from 'svelte/events';
+	import { Debounced } from 'runed';
+	import { tick } from 'svelte';
 
 	interface Props {
 		resultId: number;
@@ -22,6 +25,8 @@
 	const EXPAND_STEPS = [1, 4, 8, 12, 20];
 
 	const { resultId }: Props = $props();
+
+	let el = $state<HTMLElement>();
 
 	// Console levels we can filter on, in display order. Unknown levels (rare)
 	// still appear as chips, below.
@@ -60,7 +65,12 @@
 	// Entry id -> context radius (hidden lines shown above/below the line)
 	let expanded = $state<Record<number, number>>({});
 
-	const consoleEntries = $derived(trace?.console ?? []);
+	const consoleEntries = $derived(
+		trace?.console?.map((entry) => ({
+			...entry,
+			source: { browser: '📱' }[entry.source] ?? entry.source
+		})) ?? []
+	);
 
 	const levelList = $derived.by(() => {
 		const counts: Record<string, number> = {};
@@ -74,31 +84,40 @@
 		return [...known, ...unknown].map((level) => ({ level, count: counts[level] }));
 	});
 
+	const base = $derived(consoleEntries.filter((entry) => !hiddenLevels.includes(entry.level)));
+
+	const view = $derived(
+		base.map((entry) => ({
+			entry,
+			text: entry.text,
+			location: entry.location ?? ''
+		}))
+	);
+
+	const fuse = $derived(
+		new Fuse(view, {
+			keys: ['text', 'location'],
+			threshold: 0.35,
+			includeMatches: true,
+			ignoreLocation: true,
+			shouldSort: false
+		})
+	);
+
+	const q = new Debounced(() => query.trim(), 250);
+
 	// Console entries passing the level filter, searched with fuse.js. Timeline
 	// order is kept (no score sorting), so matches highlight in place.
 	const hits = $derived.by((): SearchHit[] => {
-		const base = consoleEntries.filter((entry) => !hiddenLevels.includes(entry.level));
-		const q = query.trim();
-		if (!q) {
+		if (!q.current) {
 			return base.map((entry) => ({
 				entry,
 				textParts: [{ text: entry.text, match: false }],
 				locationParts: entry.location ? [{ text: entry.location, match: false }] : []
 			}));
 		}
-		const view = base.map((entry) => ({
-			entry,
-			text: entry.text,
-			location: entry.location ?? ''
-		}));
-		const fuse = new Fuse(view, {
-			keys: ['text', 'location'],
-			threshold: 0.35,
-			includeMatches: true,
-			ignoreLocation: true,
-			shouldSort: false
-		});
-		return fuse.search(q).map(({ item, matches }) => {
+
+		return fuse.search(q.current).map(({ item, matches }) => {
 			const textMatch = matches?.find((m) => m.key === 'text');
 			const locationMatch = matches?.find((m) => m.key === 'location');
 			return {
@@ -162,36 +181,73 @@
 
 	const contextCount = $derived(rows.filter((r) => r.kind === 'context').length);
 
+	async function keepRowUnderCursor(entryId: number, actions: () => void) {
+		const element = el?.querySelector<HTMLElement>(`[data-entry-id=${entryId}]`);
+		if (!element) return;
+
+		const y0 = element.offsetTop;
+
+		actions();
+		await tick();
+
+		const y1 = element.offsetTop;
+
+		// if the delta is positive, that means offsetTop increased
+		// which means the row was moved down
+		// so we need to scroll down
+		// so we need to increase scrollTop
+		window.scrollBy({
+			behavior: 'instant',
+			top: y1 - y0
+		});
+	}
+
 	// Clicking a line reveals more context around it: 1 above/below, then 4/4,
 	// 8/8, 12/12 and 20/20. Shift-click and double-click reset to 0.
-	function onExpandClick(event: MouseEvent, entryId: number) {
+	async function onExpandClick(event: MouseEvent, entryId: number) {
 		if (!isFiltered) return;
-		if (event.shiftKey) {
+		await keepRowUnderCursor(entryId, () => {
+			if (event.shiftKey) {
+				deleteExpanded(entryId);
+				return;
+			}
+			const current = expanded[entryId] ?? 0;
+			const next = EXPAND_STEPS.find((s) => s > current) ?? current;
+			if (next !== current) expanded = { ...expanded, [entryId]: next };
+		});
+	}
+
+	async function onExpandDblclick(entryId: number) {
+		if (!isFiltered) return;
+		await keepRowUnderCursor(entryId, () => {
 			deleteExpanded(entryId);
-			return;
-		}
-		const current = expanded[entryId] ?? 0;
-		const next = EXPAND_STEPS.find((s) => s > current) ?? current;
-		if (next !== current) expanded = { ...expanded, [entryId]: next };
+		});
 	}
 
-	function onExpandDblclick(entryId: number) {
-		if (!isFiltered) return;
-		deleteExpanded(entryId);
-	}
-
-	function deleteExpanded(entryId: number) {
+	async function deleteExpanded(entryId: number) {
 		if (!(entryId in expanded)) return;
-		const next = { ...expanded };
-		delete next[entryId];
-		expanded = next;
+		await keepRowUnderCursor(entryId, () => {
+			const next = { ...expanded };
+			delete next[entryId];
+			expanded = next;
+		});
 	}
 
 	function toggleLevel(level: string) {
+		// Select a single level when everything was shown
+		if (levelList.every(({ level }) => !hiddenLevels.includes(level))) {
+			hiddenLevels = levelList.map((l) => l.level).filter((l) => l !== level);
+			return;
+		}
+
 		if (hiddenLevels.includes(level)) {
 			hiddenLevels = hiddenLevels.filter((l) => l !== level);
 		} else {
 			hiddenLevels = [...hiddenLevels, level];
+		}
+
+		if (levelList.every(({ level }) => hiddenLevels.includes(level))) {
+			hiddenLevels = [];
 		}
 	}
 
@@ -221,22 +277,22 @@
 
 	// Ctrl+F (or Cmd+F on macOS) jumps to the search bar of the first visible
 	// panel — relevant when a page hosts several results.
-	function onPanelKeydown(e: KeyboardEvent) {
+	on(window, 'keyup', (e) => {
 		if (!(e.ctrlKey || e.metaKey)) return;
 		if (e.key.toLowerCase() !== 'f') return;
 
-		const panels = [...document.querySelectorAll<HTMLElement>('[data-trace-panel]')];
-		const first = panels.find((p) => p.querySelector('.search-input'));
+		const panels = [...document.querySelectorAll('[data-trace-panel]')];
+		const first = panels.find((p) => p.querySelector('search input'));
 		if (!first) return;
 
 		e.preventDefault();
-		const input = first.querySelector<HTMLInputElement>('.search-input');
+		const input = first.querySelector<HTMLInputElement>('search input');
 		input?.focus();
 		input?.select();
-	}
+	});
 </script>
 
-<div class="trace-panel" data-trace-panel role="presentation" onkeydown={onPanelKeydown}>
+<div class="trace-panel" data-trace-panel role="presentation" bind:this={el}>
 	<button class="parse-button" type="button" onclick={toggle}>
 		{open ? 'Hide trace' : 'Parse trace'}
 	</button>
@@ -245,7 +301,17 @@
 		{#if status === 'loading'}
 			<p class="subdued">Parsing trace…</p>
 		{:else if status === 'error'}
-			<p class="error">Failed to parse trace: {errorMessage}</p>
+			<p class="error">
+				{#await Promise.try(() => JSON.parse(errorMessage)) then parsed}
+					{#if Object.keys(parsed).length === 1 && 'message' in parsed}
+						{parsed.message}
+					{:else}
+						{errorMessage}
+					{/if}
+				{:catch}
+					{errorMessage}
+				{/await}
+			</p>
 		{:else if trace}
 			{#if trace.console.length === 0 && trace.attachments.length === 0}
 				<p class="subdued">No console messages or attachments in this trace.</p>
@@ -267,25 +333,25 @@
 									: `Hide ${item.level} messages`}
 								onclick={() => toggleLevel(item.level)}
 							>
-								{item.level}
 								<span class="chip-count">{item.count}</span>
+								{item.level}
 							</button>
 						{/each}
 					</div>
 
-					<div class="search-wrap">
+					<search class="search-wrap">
 						<input
 							class="search-input"
 							type="text"
-							placeholder="Search console…"
+							placeholder="Search console… (Ctrl+F)"
 							bind:value={query}
 							aria-label="Search console messages"
-							onkeydown={(e: KeyboardEvent) => {
-								if (e.key === 'Escape') query = '';
+							onblur={() => {
+								query = '';
+								q.updateImmediately();
 							}}
 						/>
-						<kbd class="search-hint">Ctrl+F</kbd>
-					</div>
+					</search>
 
 					{#if isFiltered}
 						<button type="button" class="reset-button" onclick={resetFilters}>Reset</button>
@@ -298,8 +364,9 @@
 					{#if isFiltered}
 						<p class="subdued count-line">
 							Showing {shownCount} of {totalCount}
-							{#if contextCount > 0}<span class="context-count">· +{contextCount} context</span
-								>{/if}
+							{#if contextCount > 0}
+								<span class="context-count">· +{contextCount} context </span>
+							{/if}
 						</p>
 					{/if}
 					<ul class="console-list">
@@ -308,17 +375,18 @@
 								{@const radius = expanded[row.entry.id] ?? 0}
 								<li
 									class="console-row {levelClass(row.entry.level)}"
+									data-entry-id={row.entry.id}
 									class:expanded={radius > 0}
 									class:clickable={isFiltered}
 									role="presentation"
 									title={isFiltered
 										? 'Click to reveal more context · shift-click / double-click to collapse'
 										: undefined}
-									onclick={(e: MouseEvent) => onExpandClick(e, row.entry.id)}
-									ondblclick={() => onExpandDblclick(row.entry.id)}
+									onclick={async (e: MouseEvent) => onExpandClick(e, row.entry.id)}
+									ondblclick={async () => onExpandDblclick(row.entry.id)}
 								>
 									<span class="timestamp">{row.entry.timestamp}</span>
-									<span class="source">[{row.entry.source}]</span>
+									<span class="source">{row.entry.source}</span>
 									<span class="level">{row.entry.level}</span>
 									<span class="text">
 										{#each row.hit.textParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
@@ -340,7 +408,7 @@
 							{:else}
 								<li class="console-row context {levelClass(row.entry.level)}">
 									<span class="timestamp">{row.entry.timestamp}</span>
-									<span class="source">[{row.entry.source}]</span>
+									<span class="source">{row.entry.source}</span>
 									<span class="level">{row.entry.level}</span>
 									<span class="text">{row.entry.text}</span>
 									{#if row.entry.location}
@@ -364,8 +432,10 @@
 									index: String(attachment.index)
 								})}
 								target="_blank"
-								rel="external">{attachment.name}</a
+								rel="external"
 							>
+								{attachment.name}
+							</a>
 							<span class="content-type">{attachment.contentType}</span>
 							<span class="action">action {attachment.action}</span>
 						</li>
@@ -413,7 +483,6 @@
 		font-size: 0.8em;
 		font-family: inherit;
 		border: 1px solid var(--chip-color, #888);
-		border-radius: 0.4em;
 		background: transparent;
 		color: var(--chip-color, #888);
 		cursor: pointer;
@@ -429,11 +498,6 @@
 		color: #888;
 		opacity: 0.45;
 		text-decoration: line-through;
-	}
-
-	.chip-count {
-		font-size: 0.85em;
-		opacity: 0.75;
 	}
 
 	.chip.level-error {
@@ -472,10 +536,6 @@
 		border-radius: 0.3em;
 		color: inherit;
 		outline: none;
-	}
-
-	.search-input:focus {
-		border-color: var(--accent, #e939c3);
 	}
 
 	.search-hint {
@@ -518,13 +578,14 @@
 		display: flex;
 		gap: 0.6em;
 		align-items: baseline;
-		padding: 0.2em 0;
-		border-bottom: 1px solid var(--muted, #eee);
+		padding: 0.2em 2px;
+		border-bottom: 1px solid transparent;
+		border-left: 2px solid transparent;
+		border-right: 2px solid transparent;
 	}
 
 	.console-row.clickable {
 		cursor: pointer;
-		border-radius: 0.3em;
 	}
 
 	.console-row.clickable:hover {
@@ -533,11 +594,19 @@
 
 	.console-row.expanded {
 		background: rgba(128, 128, 128, 0.07);
+		border-left: 2px solid var(--accent);
+		border-right: 2px solid var(--accent);
 	}
 
 	.console-row.context {
-		opacity: 0.5;
-		border-bottom-style: dashed;
+		border-left: 2px dashed var(--accent);
+		border-right: 2px dashed var(--accent);
+
+		.console-row:has(+ &.first),
+		&.last {
+			border-bottom-color: var(--accent);
+			border-bottom-style: dashed;
+		}
 	}
 
 	.expand-hint {
@@ -563,6 +632,13 @@
 		color: inherit;
 		padding: 0 0.1em;
 		border-radius: 0.15em;
+	}
+
+	.level {
+		max-width: 10ch;
+		overflow: clip;
+		text-overflow: ellipsis;
+		text-align: right;
 	}
 
 	.level-error .level {
