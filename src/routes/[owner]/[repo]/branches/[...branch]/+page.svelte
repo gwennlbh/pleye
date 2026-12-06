@@ -489,7 +489,7 @@
 											<span class="thing failure"> interr:</span>
 											<span class="failures">
 												{#each interrupteds.slice(0, 4) as interrupted, i (interrupted.id)}
-													{#if i > 0},
+													{#if i > 0},&nbsp;
 													{/if}
 													<a
 														class="sneaky failure"
