@@ -277,18 +277,20 @@
 
 	// Ctrl+F (or Cmd+F on macOS) jumps to the search bar of the first visible
 	// panel — relevant when a page hosts several results.
-	on(window, 'keyup', (e) => {
-		if (!(e.ctrlKey || e.metaKey)) return;
-		if (e.key.toLowerCase() !== 'f') return;
+	$effect(() => {
+		on(window, 'keyup', (e) => {
+			if (!(e.ctrlKey || e.metaKey)) return;
+			if (e.key.toLowerCase() !== 'f') return;
 
-		const panels = [...document.querySelectorAll('[data-trace-panel]')];
-		const first = panels.find((p) => p.querySelector('search input'));
-		if (!first) return;
+			const panels = [...document.querySelectorAll('[data-trace-panel]')];
+			const first = panels.find((p) => p.querySelector('search input'));
+			if (!first) return;
 
-		e.preventDefault();
-		const input = first.querySelector<HTMLInputElement>('search input');
-		input?.focus();
-		input?.select();
+			e.preventDefault();
+			const input = first.querySelector<HTMLInputElement>('search input');
+			input?.focus();
+			input?.select();
+		});
 	});
 </script>
 
