@@ -198,11 +198,13 @@
 											{/if}
 										</header>
 
-										<TracePanel
-											resultId={id}
-											bind:open={tracePanelShown}
-											bind:toggle={toggleTracePanel}
-										/>
+										{#if traceViewerUrl}
+											<TracePanel
+												resultId={id}
+												bind:open={tracePanelShown}
+												bind:toggle={toggleTracePanel}
+											/>
+										{/if}
 
 										<ul class="errors">
 											{#each errors as { id, message, stack, ...location } (id)}
