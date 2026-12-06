@@ -1,4 +1,4 @@
-import arkenv from 'arkenv';
+import arkenv from '@arkenv/core';
 
 export const env = arkenv({
 	DATABASE_URL: 'string.url',
