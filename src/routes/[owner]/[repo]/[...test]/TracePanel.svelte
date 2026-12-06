@@ -182,7 +182,7 @@
 	const contextCount = $derived(rows.filter((r) => r.kind === 'context').length);
 
 	async function keepRowUnderCursor(entryId: number, actions: () => void) {
-		const element = el?.querySelector<HTMLElement>(`[data-entry-id=${entryId}]`);
+		const element = el?.querySelector<HTMLElement>(`[data-entry-id="${entryId}"]`);
 		if (!element) return;
 
 		const y0 = element.offsetTop;
@@ -637,7 +637,7 @@
 	}
 
 	.level {
-		max-width: 10ch;
+		width: 10ch;
 		overflow: clip;
 		text-overflow: ellipsis;
 		text-align: right;
