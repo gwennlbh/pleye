@@ -37,7 +37,6 @@
 		if (!rootDirectory) return input;
 
 		const pattern = new RegExp(`${rootDirectory}/([^:]+):(\\d+):(\\d+)`, 'g');
-		console.log('Searchng for', pattern);
 
 		return input.replaceAll(pattern, (_match, relativePath, line, column) => {
 			const url = vscodeURL({
@@ -218,10 +217,11 @@
 														</a>
 													{/if}
 													<p>
-														{@html linkifyFilepaths(
+														<!-- {@html linkifyFilepaths(
 															run.baseDirectory,
 															ansiToHtml(stack || message || '')
-														)}
+														)} -->
+														{@html ansiToHtml(stack || message || '')}
 													</p>
 												</li>
 											{/each}
