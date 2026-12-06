@@ -1,6 +1,7 @@
 import adapter from '@sveltejs/adapter-node';
 import devtoolsJson from 'vite-plugin-devtools-json';
 import { defineConfig } from 'vitest/config';
+import postcssPresetEnv from 'postcss-preset-env';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
@@ -12,6 +13,11 @@ export default defineConfig({
 		}),
 		devtoolsJson()
 	],
+	css: {
+		postcss: {
+			plugins: [postcssPresetEnv({ browsers: 'baseline widely available, >1%' })]
+		}
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [
