@@ -527,12 +527,12 @@
 		display: grid;
 		grid-template-columns: max-content 16ch 7ch 800px 1fr max-content;
 		gap: 0 0.75em;
+		align-items: center;
 		width: 100%;
 	}
 
 	.failures .failure {
 		display: flex;
-		gap: 1ch;
 		flex-wrap: wrap;
 	}
 
@@ -562,7 +562,6 @@
 		grid-template-columns: minmax(max-content, 4ch) max-content 5ch 7ch 1fr;
 		gap: 0 0.75em;
 		overflow-x: hidden;
-		align-items: center;
 		width: 100%;
 
 		&.has-progress-bar {
