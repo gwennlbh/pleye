@@ -39,7 +39,7 @@
 		"eslint-config-prettier": "^10.1.9",
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.15.0",
-		"nanoid": "^5.1.16",
+		"nanoid": "^6.0.2",
 		"octokit": "^5.0.7",
 		"prettier": "^3.10.2",
 		"prettier-plugin-svelte": "^4.2.0",
