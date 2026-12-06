@@ -42,7 +42,7 @@ export const repositories = pgTable(
 		githubId: integer('github_id').notNull().unique(),
 		githubOwner: text('github_owner').notNull(),
 		githubRepo: text('github_repo').notNull(),
-		description: text('description').notNull().default(''),
+		description: text('description').notNull().default('')
 	},
 	(t) => [
 		index('repositories_by_owner_and_repo').on(t.githubOwner, t.githubRepo),
@@ -302,7 +302,10 @@ export const errors = pgTable(
 		value: text('value')
 	},
 	(t) => [
-		check('errors_linked_to_something', sql`not (${t.resultId} is null and ${t.stepId} is null and ${t.runId} is null)`),
+		check(
+			'errors_linked_to_something',
+			sql`not (${t.resultId} is null and ${t.stepId} is null and ${t.runId} is null)`
+		),
 		index('errors_by_result').on(t.resultId),
 		index('errors_by_step').on(t.stepId),
 		index('errors_by_run').on(t.runId)

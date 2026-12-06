@@ -1,4 +1,4 @@
-import reporterScript from '$lib/reporter?raw';
+import reporterScript from '#lib/reporter?raw';
 import { text } from '@sveltejs/kit';
 
 export async function GET({ url }) {

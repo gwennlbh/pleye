@@ -1,5 +1,5 @@
-import { env } from '$lib/server/env.js';
-import { keys } from '$lib/utils';
+import { env } from '#lib/server/env.js';
+import { keys } from '#lib/utils.ts';
 import { Webhooks } from '@octokit/webhooks';
 import { error } from '@sveltejs/kit';
 import { type } from 'arktype';

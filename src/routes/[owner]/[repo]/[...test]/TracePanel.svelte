@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { traceOfResult } from './data.remote.js';
-	import type { ParsedTrace, TraceConsoleEntry } from '$lib/server/trace.js';
+	import type { ParsedTrace, TraceConsoleEntry } from '#lib/server/trace.js';
 	import Fuse from 'fuse.js';
 	import { on } from 'svelte/events';
 	import { Debounced } from 'runed';
@@ -392,20 +392,21 @@
 									<span class="source">{row.entry.source}</span>
 									<span class="level">{row.entry.level}</span>
 									<span class="text">
-										{#each row.hit.textParts as part, i (i)}{#if part.match}<mark>{part.text}</mark
-												>{:else}{part.text}{/if}{/each}
+										{#each row.hit.textParts as part, i (i)}{#if part.match}<mark>
+													{part.text}
+												</mark>{:else}{part.text}{/if}{/each}
 									</span>
 									{#if row.entry.location}
 										<span class="location">
-											{#each row.hit.locationParts as part, i (i)}{#if part.match}<mark
-														>{part.text}</mark
-													>{:else}{part.text}{/if}{/each}
+											{#each row.hit.locationParts as part, i (i)}{#if part.match}<mark>
+														{part.text}
+													</mark>{:else}{part.text}{/if}{/each}
 										</span>
 									{/if}
 									{#if isFiltered}
-										<span class="expand-hint" aria-hidden="true"
-											>{radius > 0 ? `+${radius}` : '+'}</span
-										>
+										<span class="expand-hint" aria-hidden="true">
+											{radius > 0 ? `+${radius}` : '+'}
+										</span>
 									{/if}
 								</li>
 							{:else}

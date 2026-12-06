@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { formatDurationShort } from '$lib/durations.js';
-	import ExternalLink from '$lib/ExternalLink.svelte';
-	import { vscodeURL } from '$lib/filepaths.js';
+	import { formatDurationShort } from '#lib/durations.js';
+	import ExternalLink from '#lib/ExternalLink.svelte';
+	import { vscodeURL } from '#lib/filepaths.js';
 	import {
 		branchURL,
 		commitURL,
 		pullRequestURL,
 		userProfileURL,
 		workflowJobURL
-	} from '$lib/github.js';
-	import RelativeTime from '$lib/RelativeTime.svelte';
-	import StatusIcon from '$lib/StatusIcon.svelte';
-	import { traceZipUrl } from '$lib/trace-zip.js';
+	} from '#lib/github.js';
+	import RelativeTime from '#lib/RelativeTime.svelte';
+	import StatusIcon from '#lib/StatusIcon.svelte';
+	import { traceZipUrl } from '#lib/trace-zip.js';
 	import { FancyAnsi } from 'fancy-ansi';
 	import { projectsOfRepo } from '../data.remote.js';
 	import TracePanel from './TracePanel.svelte';

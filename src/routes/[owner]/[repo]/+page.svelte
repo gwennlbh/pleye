@@ -1,20 +1,20 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { gradientedColor } from '$lib/color.js';
-	import TestTree from '$lib/components/TestTree.svelte';
+	import { gradientedColor } from '#lib/color.js';
+	import TestTree from '#lib/components/TestTree.svelte';
 	import {
 		durationToMilliseconds,
 		formatDurationShort,
 		parseDuration,
 		roundDuration
-	} from '$lib/durations.js';
-	import ExternalLink from '$lib/ExternalLink.svelte';
-	import { vscodeURL } from '$lib/filepaths.js';
-	import { pullRequestURL } from '$lib/github.js';
-	import PullRequestState from '$lib/PullRequestState.svelte';
-	import StatusIcon from '$lib/StatusIcon.svelte';
-	import { aggregateTestrunOutcomes } from '$lib/status.js';
-	import { basename, commonPrefixTrimmer } from '$lib/utils.js';
+	} from '#lib/durations.js';
+	import ExternalLink from '#lib/ExternalLink.svelte';
+	import { vscodeURL } from '#lib/filepaths.js';
+	import { pullRequestURL } from '#lib/github.js';
+	import PullRequestState from '#lib/PullRequestState.svelte';
+	import StatusIcon from '#lib/StatusIcon.svelte';
+	import { aggregateTestrunOutcomes } from '#lib/status.js';
+	import { basename, commonPrefixTrimmer } from '#lib/utils.js';
 	import { linkToTest } from './[...test]/links.js';
 	import {
 		branchesOfRepo,
@@ -182,8 +182,10 @@
 						style:color={lowerIsBetterColor(
 							longs.map((l) => durationToMilliseconds(parseDuration(l.averageDuration!))),
 							ms
-						)}>{formatDurationShort(roundDuration(duration))}</span
+						)}
 					>
+						{formatDurationShort(roundDuration(duration))}
+					</span>
 					<span class="subdued">
 						{filepathTrimmer(test!.filePath)}
 					</span>

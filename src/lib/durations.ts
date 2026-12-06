@@ -25,7 +25,6 @@ export function durationIsLonger(
 	return durationToMilliseconds(a) > durationToMilliseconds(b) + durationToMilliseconds(tolerance);
 }
 
-
 /**
  * Parse a PostgreSQL duration string, as returned by Drizzle, into a date-fn's Duration object
  * @param durationString a HH:MM:SS.mmm... formatted duration string

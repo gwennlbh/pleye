@@ -1,5 +1,5 @@
-import { db } from '$lib/server/db';
-import { repositories, runs } from '$lib/server/db/schema';
+import { db } from '#lib/server/db/index.ts';
+import { repositories, runs } from '#lib/server/db/schema.ts';
 import { error, json } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { and, eq } from 'drizzle-orm';
@@ -56,11 +56,14 @@ export async function onWorkflowJob(payload: unknown) {
 	if (!repository) {
 		// Create repository
 
-		[repository] = await db.insert(repositories).values({
-			githubId: data.repository.id,
-			githubOwner: data.repository.owner.login,
-			githubRepo: data.repository.name
-		}).returning();
+		[repository] = await db
+			.insert(repositories)
+			.values({
+				githubId: data.repository.id,
+				githubOwner: data.repository.owner.login,
+				githubRepo: data.repository.name
+			})
+			.returning();
 	}
 
 	if (data.action !== 'completed') return json({ ok: 'ignored' });

@@ -1,6 +1,6 @@
 services:
   pleye:
-    build: 
+    build:
       context: .
       args: [VERSION]
     ports:

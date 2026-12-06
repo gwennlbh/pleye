@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import TestTree from '$lib/components/TestTree.svelte';
-	import { durationIsLonger, durationToMilliseconds, formatDurationShort } from '$lib/durations.js';
-	import ExternalLink from '$lib/ExternalLink.svelte';
-	import { vscodeURL } from '$lib/filepaths.js';
-	import { commitURL, userProfileURL, workflowJobURL, workflowRunURL } from '$lib/github.js';
-	import StatusIcon from '$lib/StatusIcon.svelte';
-	import { aggregateRunResults, aggregateTestrunOutcomes, testrunIsOngoing } from '$lib/status.js';
+	import TestTree from '#lib/components/TestTree.svelte';
+	import { durationIsLonger, durationToMilliseconds, formatDurationShort } from '#lib/durations.js';
+	import ExternalLink from '#lib/ExternalLink.svelte';
+	import { vscodeURL } from '#lib/filepaths.js';
+	import { commitURL, userProfileURL, workflowJobURL, workflowRunURL } from '#lib/github.js';
+	import StatusIcon from '#lib/StatusIcon.svelte';
+	import { aggregateRunResults, aggregateTestrunOutcomes, testrunIsOngoing } from '#lib/status.js';
 	import {
 		clamp,
 		commonPrefixAndSuffixTrimmer,
 		missingShardNumbers,
 		smartStringCompare
-	} from '$lib/utils.js';
+	} from '#lib/utils.js';
 	import {
 		compareDesc as compareDatesDesc,
 		compareAsc as compareDatesAsc,
@@ -27,8 +27,8 @@
 	import { expectedTestrunDuration, markRunDone, runsOfBranch } from './data.remote.js';
 	import { holdingKeys } from '../../../../+layout.svelte';
 	import { tick } from 'svelte';
-	import RelativeTime from '$lib/RelativeTime.svelte';
-	import { gradientedColor } from '$lib/color.js';
+	import RelativeTime from '#lib/RelativeTime.svelte';
+	import { gradientedColor } from '#lib/color.js';
 
 	const { params } = $props();
 	const repo = $derived(await repository(params));
@@ -259,13 +259,13 @@
 							subdued: outcome === 'interrupted'
 						}}
 					>
-						<ExternalLink sneaky url={workflowRunURL(repo, { githubRunId: runId })}
-							>#{runId}</ExternalLink
-						>
+						<ExternalLink sneaky url={workflowRunURL(repo, { githubRunId: runId })}>
+							#{runId}
+						</ExternalLink>
 						<RelativeTime suffix date={startedAt} />
-						<ExternalLink sneaky url={commitURL(repo, { commitSha })}
-							>{commitSha.slice(0, 7)}</ExternalLink
-						>
+						<ExternalLink sneaky url={commitURL(repo, { commitSha })}>
+							{commitSha.slice(0, 7)}
+						</ExternalLink>
 						{commitTitle}
 						<span>
 							by
@@ -464,8 +464,8 @@
 									{:else if run.result === 'failed'}
 										<StatusIcon outcome="unexpected" />
 										{#if failures.length > 0}
-											<span class="count"
-												><span class="failure">{failures.length}</span>/{dones.length}
+											<span class="count">
+												<span class="failure">{failures.length}</span>/{dones.length}
 											</span>
 											<span class="thing failure"> failed: </span>
 											<span class="failures">
@@ -483,9 +483,9 @@
 												</span>
 											</span>
 										{:else if interrupteds.length > 0}
-											<span class="count"
-												><span class="failure">{interrupteds.length}</span>/{dones.length}</span
-											>
+											<span class="count">
+												<span class="failure">{interrupteds.length}</span>/{dones.length}
+											</span>
 											<span class="thing failure"> interr:</span>
 											<span class="failures">
 												{#each interrupteds.slice(0, 4) as interrupted, i (interrupted.id)}

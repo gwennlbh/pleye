@@ -1,11 +1,11 @@
-import { errors, results, runs, steps, testruns, tests } from '$lib/server/db/schema';
+import { errors, results, runs, steps, testruns, tests } from '#lib/server/db/schema.ts';
 import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { findTestRun, parsePayload, TestIdentifier } from '../common';
-import { db } from '$lib/server/db';
+import { db } from '#lib/server/db/index.ts';
 import { and, eq } from 'drizzle-orm';
 import { json } from '@sveltejs/kit';
-import { push } from '$lib/server/realtime.js';
+import { push } from '#lib/server/realtime.js';
 
 const Outcome = createInsertSchema(testruns).get('outcome').extract('string');
 

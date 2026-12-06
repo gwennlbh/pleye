@@ -1,9 +1,9 @@
 import { error, type RequestHandler } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 
-import { db } from '$lib/server/db';
-import * as tables from '$lib/server/db/schema';
-import { extractAttachment } from '$lib/server/trace';
+import { db } from '#lib/server/db/index.ts';
+import * as tables from '#lib/server/db/schema.ts';
+import { extractAttachment } from '#lib/server/trace.ts';
 
 export const GET: RequestHandler = async ({ params }) => {
 	const resultId = Number(params.resultId);

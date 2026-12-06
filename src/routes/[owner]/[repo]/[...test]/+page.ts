@@ -7,7 +7,7 @@ export async function load({ params, url }) {
 	const test = await testInRepo({ ...params, repoId: repo.id });
 	const testruns = await runsOfTest({
 		testId: test.id,
-		branches: branch ? [branch] : null,
+		branches: branch ? [branch] : null
 	});
 
 	return { repo, test, testruns };

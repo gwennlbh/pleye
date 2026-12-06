@@ -1,5 +1,5 @@
-import { db } from '$lib/server/db';
-import { repositories } from '$lib/server/db/schema';
+import { db } from '#lib/server/db/index.ts';
+import { repositories } from '#lib/server/db/schema.ts';
 import { error, json } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { eq } from 'drizzle-orm';

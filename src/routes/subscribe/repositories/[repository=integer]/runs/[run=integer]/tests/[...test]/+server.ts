@@ -2,10 +2,10 @@
  * Subscribe to Steps of a given Testrun.
  */
 
-import { parseTestPathParam } from '$lib/params.js';
-import { db } from '$lib/server/db/index.js';
-import { subscribe } from '$lib/server/realtime.js';
-import * as tables from '$lib/server/db/schema.js';
+import { parseTestPathParam } from '#lib/params.js';
+import { db } from '#lib/server/db/index.js';
+import { subscribe } from '#lib/server/realtime.js';
+import * as tables from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 
 export async function GET({ params }) {

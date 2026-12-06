@@ -1,6 +1,6 @@
-import { workflowJobURL } from '$lib/github.js';
-import { db } from '$lib/server/db/index.js';
-import { errors, repositories, runs, steps } from '$lib/server/db/schema';
+import { workflowJobURL } from '#lib/github.js';
+import { db } from '#lib/server/db/index.js';
+import { errors, repositories, runs, steps } from '#lib/server/db/schema.ts';
 import { error, json } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';

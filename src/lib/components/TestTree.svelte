@@ -2,8 +2,8 @@
 	lang="ts"
 	generics="T extends Pick<typeof tables.tests.$inferSelect, 'filePath' | 'path' | 'title' | 'locationInFile' | 'id'>"
 >
-	import type * as tables from '$lib/server/db/schema.js';
-	import { arrayRemovePrefix } from '$lib/utils';
+	import type * as tables from '#lib/server/db/schema.js';
+	import { arrayRemovePrefix } from '#lib/utils.ts';
 	import type { Snippet } from 'svelte';
 	import TestTree from './TestTree.svelte';
 

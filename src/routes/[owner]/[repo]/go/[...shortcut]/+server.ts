@@ -5,6 +5,4 @@
 // - A filename: goes to (TODO) /[...filepath]
 // - Other: (TODO) searches
 
-export async function GET({params}) {
-
-}
+export async function GET({ params }) {}

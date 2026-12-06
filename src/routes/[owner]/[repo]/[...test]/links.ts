@@ -1,5 +1,5 @@
 import { resolve } from '$app/paths';
-import type { tests } from '$lib/server/db/schema';
+import type { tests } from '#lib/server/db/schema.ts';
 
 export function linkToTest(
 	repoParams: { owner: string; repo: string },

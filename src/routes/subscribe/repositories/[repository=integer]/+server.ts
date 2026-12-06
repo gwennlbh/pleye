@@ -1,4 +1,4 @@
-import { subscribe } from '$lib/server/realtime.js';
+import { subscribe } from '#lib/server/realtime.js';
 
 /**
  * Subscribe to Runs of a given repository

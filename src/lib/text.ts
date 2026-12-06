@@ -1,4 +1,3 @@
-
 // TODO make this configurable
 const HARDCODED_ABBREVIATIONS: Record<string, { 2: string }> = {
 	chromium: { 2: 'cr' },
@@ -16,7 +15,7 @@ export function abbreviate(size: 2, name: string): string {
 
 	// Slice into halves with the second half starting at halfpoint, then
 	// take the first consonnants (if any, otherswise letter) of each half
-    // The first half always takes the first letter, as it's really important
+	// The first half always takes the first letter, as it's really important
 	function abbreviateHalves(halfpoint: number): string {
 		const chars = Array.from(name);
 

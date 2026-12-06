@@ -1,10 +1,10 @@
-import { db } from '$lib/server/db';
-import { runs } from '$lib/server/db/schema';
+import { db } from '#lib/server/db/index.ts';
+import { runs } from '#lib/server/db/schema.ts';
 import { json } from '@sveltejs/kit';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findRepository, parsePayload } from '../common';
-import { push } from '$lib/server/realtime.js';
+import { push } from '#lib/server/realtime.js';
 
 export const _Body = createInsertSchema(runs).pick(
 	'githubJobId',

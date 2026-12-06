@@ -1,5 +1,5 @@
-import { db } from '$lib/server/db/index.js';
-import { errors } from '$lib/server/db/schema';
+import { db } from '#lib/server/db/index.js';
+import { errors } from '#lib/server/db/schema.ts';
 import { type } from 'arktype';
 import { findRun } from '../common';
 import { createInsertSchema } from 'drizzle-arktype';

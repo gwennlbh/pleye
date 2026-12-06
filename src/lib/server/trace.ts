@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { traceZipUrl } from '$lib/trace-zip';
+import { traceZipUrl } from '#lib/trace-zip.ts';
 
 const execFileAsync = promisify(execFile);
 

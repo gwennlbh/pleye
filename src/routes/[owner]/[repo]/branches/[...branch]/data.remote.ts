@@ -1,9 +1,9 @@
 import { command, query, requested } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { parseDuration } from '$lib/durations';
-import { db } from '$lib/server/db';
-import * as tables from '$lib/server/db/schema';
-import { uniqueById } from '$lib/utils';
+import { parseDuration } from '#lib/durations.ts';
+import { db } from '#lib/server/db/index.ts';
+import * as tables from '#lib/server/db/schema.ts';
+import { uniqueById } from '#lib/utils.ts';
 import { type } from 'arktype';
 import { compareDesc as compareDatesDesc } from 'date-fns';
 import { createSelectSchema } from 'drizzle-arktype';

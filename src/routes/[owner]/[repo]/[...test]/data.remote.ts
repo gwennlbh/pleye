@@ -1,9 +1,9 @@
 import { query } from '$app/server';
-import { parseTestPathParam } from '$lib/params';
-import { db } from '$lib/server/db';
-import * as tables from '$lib/server/db/schema';
-import { parseTrace } from '$lib/server/trace';
-import { uniqueById } from '$lib/utils';
+import { parseTestPathParam } from '#lib/params.ts';
+import { db } from '#lib/server/db/index.ts';
+import * as tables from '#lib/server/db/schema.ts';
+import { parseTrace } from '#lib/server/trace.ts';
+import { uniqueById } from '#lib/utils.ts';
 import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { compareDesc as compareDatesDesc } from 'date-fns';

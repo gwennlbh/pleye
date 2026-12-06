@@ -1,8 +1,8 @@
 import { query } from '$app/server';
-import { projectNameAbbreviation } from '$lib/projects';
-import { db } from '$lib/server/db';
-import * as tables from '$lib/server/db/schema';
-import { uniqueBy } from '$lib/utils';
+import { projectNameAbbreviation } from '#lib/projects.ts';
+import { db } from '#lib/server/db/index.ts';
+import * as tables from '#lib/server/db/schema.ts';
+import { uniqueBy } from '#lib/utils.ts';
 import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import {

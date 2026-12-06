@@ -1,12 +1,12 @@
-import { db } from '$lib/server/db';
-import { projects, runs, steps, testruns, tests } from '$lib/server/db/schema';
+import { db } from '#lib/server/db/index.ts';
+import { projects, runs, steps, testruns, tests } from '#lib/server/db/schema.ts';
 import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findRepository, findRun, parsePayload } from '../common';
 import { error, json } from '@sveltejs/kit';
-import { push } from '$lib/server/realtime.js';
-import { escapeSlashes } from '$lib/utils.js';
+import { push } from '#lib/server/realtime.js';
+import { escapeSlashes } from '#lib/utils.js';
 
 export const _Body = type({
 	githubJobId: 'number',

@@ -8,7 +8,7 @@
 	const { state }: Props = $props();
 </script>
 
-{#if state === "automerge"}
+{#if state === 'automerge'}
 	<span title="Auto-merge" class="accent">↓</span>
 {:else if state === 'draft'}
 	<span title="Draft" class="subdued">%</span>

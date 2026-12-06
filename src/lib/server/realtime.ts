@@ -1,4 +1,4 @@
-import { objectsEqual } from '$lib/utils';
+import { objectsEqual } from '#lib/utils.ts';
 import type {
 	StepIdentifierParams,
 	TestIdentifierParams

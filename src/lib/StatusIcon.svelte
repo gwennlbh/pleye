@@ -50,7 +50,7 @@
 	<StatusIcon {children} inProgress outcome={null} />
 {:else if 'status' in data}
 	<StatusIcon {children} {inProgress} outcome={statusToOutcome(data.status)} />
-{:else if outcome === "skipped" && 'results' in data && data.results?.some(r => r.status === "interrupted")}
+{:else if outcome === 'skipped' && 'results' in data && data.results?.some((r) => r.status === 'interrupted')}
 	<StatusIcon {children} outcome={null} />
 {:else if outcome === null && inProgress}
 	<span>⋯ {@render children?.()}</span>

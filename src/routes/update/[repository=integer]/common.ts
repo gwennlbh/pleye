@@ -1,6 +1,6 @@
-import { db } from '$lib/server/db';
-import { repositories, runs, testruns, tests } from '$lib/server/db/schema';
-import { escapeSlashes } from '$lib/utils';
+import { db } from '#lib/server/db/index.ts';
+import { repositories, runs, testruns, tests } from '#lib/server/db/schema.ts';
+import { escapeSlashes } from '#lib/utils.ts';
 import { error } from '@sveltejs/kit';
 import { type, type Type } from 'arktype';
 import { and, eq } from 'drizzle-orm';
@@ -19,7 +19,7 @@ export async function findRepository(params: { repository: string }) {
 
 export const TestIdentifier = type({
 	title: ['string', '=>', escapeSlashes],
-	path: type('string[]').pipe(segs => segs.map(escapeSlashes)),
+	path: type('string[]').pipe((segs) => segs.map(escapeSlashes)),
 	filePath: 'string'
 });
 

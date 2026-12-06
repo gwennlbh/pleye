@@ -1,9 +1,17 @@
+import adapter from '@sveltejs/adapter-node';
 import devtoolsJson from 'vite-plugin-devtools-json';
 import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 export default defineConfig({
-	plugins: [sveltekit(), devtoolsJson()],
+	plugins: [
+		sveltekit({
+			compilerOptions: { experimental: { async: true } },
+			adapter: adapter(),
+			experimental: { remoteFunctions: true }
+		}),
+		devtoolsJson()
+	],
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

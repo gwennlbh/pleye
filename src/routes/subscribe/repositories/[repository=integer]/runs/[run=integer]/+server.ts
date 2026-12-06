@@ -2,7 +2,7 @@
  * Subscribe to the Testruns of a given repository's run
  */
 
-import { subscribe } from '$lib/server/realtime.js';
+import { subscribe } from '#lib/server/realtime.js';
 
 export async function GET({ params }) {
 	const repositoryId = Number(params.repository);
