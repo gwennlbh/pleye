@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+	import '@fontsource-variable/martian-mono';
 	import favicon from '#lib/assets/favicon.svg';
 	import '#lib/reset.css';
 	import '#lib/global.css';
