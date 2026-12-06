@@ -564,6 +564,10 @@
 		overflow-x: hidden;
 		width: 100%;
 
+		& > :not(.failures) {
+			align-self: center;
+		}
+
 		&.has-progress-bar {
 			grid-template-columns:
 				minmax(max-content, 4ch) max-content repeat(3, 3ch)
