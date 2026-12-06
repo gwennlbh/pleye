@@ -11,7 +11,10 @@
 		resultId: number;
 		/** Bindable, readonly, area shown, null if closed */
 		open: 'console' | 'attachments' | null;
-		/** Bindable, readonly, use to toggle the panel */
+		/**
+		 * Bindable, use to toggle the panel. The panel assigns itself at mount
+		 * so the parent's buttons always reference the real implementation.
+		 */
 		toggle: undefined | ((area: 'console' | 'attachments') => void);
 	}
 
@@ -28,7 +31,12 @@
 	// How many hidden lines (above and below) each click reveal's, in order.
 	const EXPAND_STEPS = [1, 4, 8, 12, 20];
 
-	let { resultId, toggle = $bindable(togglePanel), open = $bindable('console') }: Props = $props();
+	let { resultId, toggle = $bindable(), open = $bindable(null) }: Props = $props();
+
+	// Announce the panel's toggle function to the parent so its buttons can
+	// open and close it. (Without this, `toggle` stays undefined and the
+	// parent's Open/Close buttons render disabled.)
+	toggle = togglePanel;
 
 	let el = $state<HTMLElement>();
 
@@ -283,7 +291,7 @@
 	// Ctrl+F (or Cmd+F on macOS) jumps to the search bar of the first visible
 	// panel — relevant when a page hosts several results.
 	$effect(() => {
-		on(window, 'keyup', (e) => {
+		return on(window, 'keyup', (e) => {
 			if (!(e.ctrlKey || e.metaKey)) return;
 			if (e.key.toLowerCase() !== 'f') return;
 

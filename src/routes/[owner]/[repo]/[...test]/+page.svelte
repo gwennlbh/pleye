@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { traceZipUrl } from '#lib/trace-zip.js';
 	import { formatDurationShort } from '#lib/durations.js';
 	import ExternalLink from '#lib/ExternalLink.svelte';
 	import { vscodeURL } from '#lib/filepaths.js';
@@ -13,14 +15,52 @@
 	} from '#lib/github.js';
 	import RelativeTime from '#lib/RelativeTime.svelte';
 	import StatusIcon from '#lib/StatusIcon.svelte';
-	import { traceZipUrl } from '#lib/trace-zip.js';
 	import { FancyAnsi } from 'fancy-ansi';
-	import { projectsOfRepo } from '../data.remote.js';
 	import TracePanel from './TracePanel.svelte';
 
 	const { params, data } = $props();
-	const { test, repo, testruns: runs } = $derived(data);
-	const projects = $derived(await projectsOfRepo(repo.id));
+	const { test, repo, testruns: runs, projects } = $derived(data);
+
+	// Client-side state for the trace zip HEAD check, keyed by result id.
+	// 'loading' memoizes in-flight checks; 'ok'/'unavailable' are terminal.
+	let traceCheckStatus = $state<Record<number, 'loading' | 'ok' | 'unavailable'>>({});
+
+	/**
+	 * Derives the trace zip URL from the stored trace viewer URL and probes it
+	 * with a HEAD request. Client-side only, and only when the enclosing
+	 * <details> is expanded — collapsed testruns never issue requests.
+	 */
+	async function checkTraceZip(resultId: number, traceViewerUrl: string) {
+		if (traceCheckStatus[resultId]) return;
+
+		const traceUrl = traceZipUrl(traceViewerUrl);
+		if (!traceUrl) return;
+
+		traceCheckStatus = { ...traceCheckStatus, [resultId]: 'loading' };
+		try {
+			const response = await fetch(traceUrl, { method: 'HEAD' });
+			traceCheckStatus = { ...traceCheckStatus, [resultId]: response.ok ? 'ok' : 'unavailable' };
+		} catch {
+			traceCheckStatus = { ...traceCheckStatus, [resultId]: 'unavailable' };
+		}
+	}
+
+	function checkResults(results: Array<{ id: number; traceViewerUrl: string | null }>) {
+		for (const result of results) {
+			if (result.traceViewerUrl) void checkTraceZip(result.id, result.traceViewerUrl);
+		}
+	}
+
+	// Details that render open never fire a toggle event — check their traces
+	// on mount instead, so the latest testrun's buttons appear immediately.
+	onMount(() => {
+		for (const [, testruns] of runs) {
+			const latestCommit = testruns[0].run.commitSha;
+			for (const { run, results } of testruns) {
+				if (run.commitSha === latestCommit) checkResults(results);
+			}
+		}
+	});
 
 	function ansiToHtml(input: string) {
 		const converter = new FancyAnsi();
@@ -93,9 +133,14 @@
 		</h2>
 		<ul>
 			{#each testruns as { run, results, ...testrun } (testrun.id)}
-				{@const project = projects.get(testrun.projectId)!}
+				{@const project = projects.get(testrun.projectId)}
 				<li>
-					<details open={run.commitSha === latestCommit}>
+					<details
+						open={run.commitSha === latestCommit}
+						ontoggle={(e) => {
+							if (e.currentTarget.open) checkResults(results);
+						}}
+					>
 						<summary>
 							<ExternalLink sneaky url={commitURL(repo, run)}>
 								{run.commitSha.slice(0, 7)}
@@ -120,15 +165,19 @@
 								</span>
 								<span class="project">
 									on
-									<a
-										class="sneaky"
-										href={resolve('/[owner]/[repo]/projects/[project]', {
-											...params,
-											project: project.name
-										})}
-									>
-										{project.name}
-									</a>
+									{#if project}
+										<a
+											class="sneaky"
+											href={resolve('/[owner]/[repo]/projects/[project]', {
+												...params,
+												project: project.name
+											})}
+										>
+											{project.name}
+										</a>
+									{:else}
+										<span class="subdued">project #{testrun.projectId}</span>
+									{/if}
 								</span>
 								<span class="title">{run.commitTitle}</span>
 								<span class="author">
@@ -162,36 +211,31 @@
 											</strong>
 											{#if traceViewerUrl}
 												<ExternalLink url={traceViewerUrl}>Trace viewer</ExternalLink>
-												{const traceUrl = $derived(traceZipUrl(traceViewerUrl))}
-												{#if traceUrl}
-													{#await fetch(traceUrl, { method: 'HEAD' }) then response}
-														{#if response.ok}
-															<button
-																class="as-link"
-																class:subdued={tracePanelShown === 'console'}
-																onclick={() => toggleTracePanel?.('console')}
-																disabled={!toggleTracePanel}
-															>
-																{#if tracePanelShown === 'console'}
-																	Close
-																{:else}
-																	Console logs
-																{/if}
-															</button>
-															<button
-																class="as-link"
-																class:subdued={tracePanelShown === 'attachments'}
-																onclick={() => toggleTracePanel?.('attachments')}
-																disabled={!toggleTracePanel}
-															>
-																{#if tracePanelShown === 'attachments'}
-																	Close
-																{:else}
-																	Attachments
-																{/if}
-															</button>
+												{#if traceCheckStatus[id] === 'ok'}
+													<button
+														class="as-link"
+														class:subdued={tracePanelShown === 'console'}
+														onclick={() => toggleTracePanel?.('console')}
+														disabled={!toggleTracePanel}
+													>
+														{#if tracePanelShown === 'console'}
+															Close
+														{:else}
+															Console logs
 														{/if}
-													{/await}
+													</button>
+													<button
+														class="as-link"
+														class:subdued={tracePanelShown === 'attachments'}
+														onclick={() => toggleTracePanel?.('attachments')}
+														disabled={!toggleTracePanel}
+													>
+														{#if tracePanelShown === 'attachments'}
+															Close
+														{:else}
+															Attachments
+														{/if}
+													</button>
 												{/if}
 											{:else if errors.length > 0}
 												<span class="subdued">No trace</span>
