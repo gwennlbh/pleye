@@ -9,6 +9,10 @@
 
 	interface Props {
 		resultId: number;
+		/** Bindable, readonly, area shown, null if closed */
+		open: 'console' | 'attachments' | null;
+		/** Bindable, readonly, use to toggle the panel */
+		toggle: undefined | ((area: 'console' | 'attachments') => void);
 	}
 
 	interface SearchHit {
@@ -24,7 +28,7 @@
 	// How many hidden lines (above and below) each click reveal's, in order.
 	const EXPAND_STEPS = [1, 4, 8, 12, 20];
 
-	const { resultId }: Props = $props();
+	let { resultId, toggle = $bindable(togglePanel), open = $bindable('console') }: Props = $props();
 
 	let el = $state<HTMLElement>();
 
@@ -56,7 +60,6 @@
 		return parts;
 	}
 
-	let open = $state(false);
 	let status = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
 	let trace = $state<ParsedTrace | null>(null);
 	let errorMessage = $state<string | null>(null);
@@ -256,12 +259,14 @@
 		query = '';
 	}
 
-	async function toggle() {
-		if (open) {
-			open = false;
+	async function togglePanel(area: 'console' | 'attachments') {
+		if (open === area) {
+			open = null;
 			return;
 		}
-		open = true;
+
+		open = area;
+
 		// Already have a result (the user might just be re-opening the panel)
 		if (status === 'ready') return;
 		status = 'loading';
@@ -295,10 +300,6 @@
 </script>
 
 <div class="trace-panel" data-trace-panel role="presentation" bind:this={el}>
-	<button class="parse-button" type="button" onclick={toggle}>
-		{open ? 'Hide trace' : 'Parse trace'}
-	</button>
-
 	{#if open}
 		{#if status === 'loading'}
 			<p class="subdued">Parsing trace…</p>
@@ -319,7 +320,7 @@
 				<p class="subdued">No console messages or attachments in this trace.</p>
 			{/if}
 
-			{#if trace.console.length > 0}
+			{#if open === 'console' && trace.console.length > 0}
 				<h4>Console messages <span class="count">({totalCount})</span></h4>
 
 				<div class="console-toolbar">
@@ -423,7 +424,7 @@
 				{/if}
 			{/if}
 
-			{#if trace.attachments.length > 0}
+			{#if open === 'attachments' && trace.attachments.length > 0}
 				<h4>Attachments <span class="count">({trace.attachments.length})</span></h4>
 				<ul class="attachments-list">
 					{#each trace.attachments as attachment (attachment.index)}

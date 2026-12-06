@@ -1,10 +1,8 @@
-import { setMinutesWithOptions } from 'date-fns/fp';
-import { nanoid } from 'nanoid';
+import { objectsEqual } from '$lib/utils';
 import type {
 	StepIdentifierParams,
 	TestIdentifierParams
 } from '../../routes/update/[repository=integer]/common';
-import { objectsEqual } from '$lib/utils';
 
 /**
  * Real-time data updates are implemented using ReadableStreams, that are sent in Responses to clients, which creates a Server-Sent Events connection.
@@ -50,7 +48,6 @@ export function push<E extends EventKind>(
 	...data: { [E in EventKind]: EventData[E] extends [string, ...infer Args] ? Args : never }[E]
 ): void {
 	// console.log(`Pushing event ${key} with`, data);
-
 	// warehouse.push([
 	// 	key,
 	// 	nanoid(10),

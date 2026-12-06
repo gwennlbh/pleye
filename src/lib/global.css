@@ -28,7 +28,8 @@ section {
 	gap: 1em;
 }
 
-a {
+a,
+button.as-link {
 	text-underline-offset: 3px;
 	color: unset;
 

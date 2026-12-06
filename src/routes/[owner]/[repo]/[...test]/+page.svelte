@@ -11,11 +11,11 @@
 		userProfileURL,
 		workflowJobURL
 	} from '$lib/github.js';
+	import RelativeTime from '$lib/RelativeTime.svelte';
 	import StatusIcon from '$lib/StatusIcon.svelte';
+	import { traceZipUrl } from '$lib/trace-zip.js';
 	import { FancyAnsi } from 'fancy-ansi';
 	import { projectsOfRepo } from '../data.remote.js';
-	import { formatDistanceToNow, formatDistanceToNowStrict } from 'date-fns';
-	import RelativeTime from '$lib/RelativeTime.svelte';
 	import TracePanel from './TracePanel.svelte';
 
 	const { params, data } = $props();
@@ -98,9 +98,9 @@
 				<li>
 					<details open={run.commitSha === latestCommit}>
 						<summary>
-							<ExternalLink sneaky url={commitURL(repo, run)}
-								>{run.commitSha.slice(0, 7)}</ExternalLink
-							>
+							<ExternalLink sneaky url={commitURL(repo, run)}>
+								{run.commitSha.slice(0, 7)}
+							</ExternalLink>
 							<StatusIcon {results} {...testrun} inProgress={run.status === 'in_progress'} />
 							<span
 								class="testrun-header"
@@ -110,9 +110,9 @@
 							>
 								<span class="run">
 									Run
-									<ExternalLink sneaky url={workflowJobURL(repo, run)}
-										>#{run.githubJobId}</ExternalLink
-									>
+									<ExternalLink sneaky url={workflowJobURL(repo, run)}>
+										#{run.githubJobId}
+									</ExternalLink>
 								</span>
 								<span class="duration subdued">
 									{#if testrun.duration}
@@ -153,6 +153,8 @@
 						{#if results.some((r) => r.errors.length > 0)}
 							<ul class="results">
 								{#each results.toSorted((a, b) => a.retry - b.retry) as { errors, traceViewerUrl, retry, id, status } (id)}
+									{let toggleTracePanel = $state<(area: 'console' | 'attachments') => void>()}
+									{let tracePanelShown = $state<'console' | 'attachments' | null>(null)}
 									<li class="result" class:no-errors={errors.length === 0}>
 										<header>
 											<StatusIcon {status} />
@@ -160,11 +162,48 @@
 												{retry ? `Retry #${retry}` : 'Initial run'}
 											</strong>
 											{#if traceViewerUrl}
-												<ExternalLink url={traceViewerUrl}>View trace</ExternalLink>
+												<ExternalLink url={traceViewerUrl}>Trace viewer</ExternalLink>
+												{const traceUrl = $derived(traceZipUrl(traceViewerUrl))}
+												{#if traceUrl}
+													{#await fetch(traceUrl, { method: 'HEAD' }) then response}
+														{#if response.ok}
+															<button
+																class="as-link"
+																class:subdued={tracePanelShown === 'console'}
+																onclick={() => toggleTracePanel?.('console')}
+																disabled={!toggleTracePanel}
+															>
+																{#if tracePanelShown === 'console'}
+																	Close
+																{:else}
+																	Console logs
+																{/if}
+															</button>
+															<button
+																class="as-link"
+																class:subdued={tracePanelShown === 'attachments'}
+																onclick={() => toggleTracePanel?.('attachments')}
+																disabled={!toggleTracePanel}
+															>
+																{#if tracePanelShown === 'attachments'}
+																	Close
+																{:else}
+																	Attachments
+																{/if}
+															</button>
+														{/if}
+													{/await}
+												{/if}
 											{:else if errors.length > 0}
 												<span class="subdued">No trace</span>
 											{/if}
 										</header>
+
+										<TracePanel
+											resultId={id}
+											bind:open={tracePanelShown}
+											bind:toggle={toggleTracePanel}
+										/>
 
 										<ul class="errors">
 											{#each errors as { id, message, stack, ...location } (id)}
@@ -187,9 +226,6 @@
 												</li>
 											{/each}
 										</ul>
-									{#if traceViewerUrl}
-										<TracePanel resultId={id} />
-									{/if}
 									</li>
 								{/each}
 							</ul>
