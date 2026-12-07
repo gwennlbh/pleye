@@ -56,6 +56,14 @@ function isChecked(testrun: ChecklistTestrun): boolean {
 	return testrun.outcome === 'expected' || testrun.outcome === 'flaky';
 }
 
+/**
+ * The test title as Playwright's line reporter shows it: the `test.describe()`s
+ * (in order) followed by the test title, separated by ` › `.
+ */
+function fullTitle(testrun: ChecklistTestrun): string {
+	return [...testrun.path, testrun.title].join(' › ');
+}
+
 function compareItems(a: MarkdownItem, b: MarkdownItem): number {
 	// Failed tests first, then by file location
 	if (a.checked !== b.checked) return a.checked ? 1 : -1;
@@ -78,6 +86,8 @@ function compareItems(a: MarkdownItem, b: MarkdownItem): number {
  * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
  *   across some projects of a test; when `S` is identical across projects the item is collapsed
  *   into a single list entry without the project name
+ * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
+ *   reporter (e.g. `outer › inner › does the thing`)
  *
  * Tests that are skipped, or still in progress (no outcome yet), are omitted entirely.
  */
@@ -119,7 +129,7 @@ export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
 				filePath: representative.filePath,
 				line: representative.locationInFile[0],
 				column: representative.locationInFile[1],
-				title: representative.title,
+				title: fullTitle(representative),
 				traceViewerUrl,
 				testPageUrl: representative.testPageUrl
 			});
@@ -134,7 +144,7 @@ export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
 				filePath: testrun.filePath,
 				line: testrun.locationInFile[0],
 				column: testrun.locationInFile[1],
-				title: testrun.title,
+				title: fullTitle(testrun),
 				traceViewerUrl: testrun.traceViewerUrl,
 				testPageUrl: testrun.testPageUrl
 			});
