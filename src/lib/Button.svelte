@@ -36,6 +36,18 @@
 	let succeeded = $state(false);
 	let successTimeout: number | NodeJS.Timeout | undefined;
 
+	let buttonEl = $state<HTMLButtonElement | undefined>();
+	let idleWidth = $state<number | undefined>();
+
+	// Capture the button's idle width, so that swapping the label for the
+	// pending/success text (which can be a different width) doesn't make the
+	// layout jump. Re-measured whenever the button is back to its idle label.
+	$effect(() => {
+		if (buttonEl && !running && !succeeded) {
+			idleWidth = buttonEl.offsetWidth;
+		}
+	});
+
 	async function handleClick(event: MouseEvent) {
 		if (running) return;
 
@@ -55,7 +67,13 @@
 	}
 </script>
 
-<button {...rest} disabled={disabled || running} onclick={handleClick}>
+<button
+	bind:this={buttonEl}
+	style:width={idleWidth !== undefined && (running || succeeded) ? `${idleWidth}px` : undefined}
+	{...rest}
+	disabled={disabled || running}
+	onclick={handleClick}
+>
 	{#if running}
 		{pending}
 	{:else if succeeded && success !== undefined}
