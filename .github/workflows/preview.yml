@@ -7,7 +7,7 @@ name: Preview deployments
 #
 # One-time setup (see the cigaleapp/infrastructure repository):
 #   1. Create a read-only (viewer) database user on the production cluster,
-#      username `pleye-preview`. The platform then manages the read-only
+#      username `pleye_readonly`. The platform then manages the read-only
 #      internal-database-url secret for it automatically; this workflow
 #      references that managed secret by path and never stores or prints
 #      the URL itself.
@@ -95,10 +95,10 @@ jobs:
       - name: Check the read-only database user exists
         if: github.event.action != 'closed'
         run: |
-          if ! hfctl db users list pleye-db --output json | grep -q "pleye-preview"; then
-            echo "::error::Database user 'pleye-preview' (viewer) not found on pleye-db."
+          if ! hfctl db users list pleye-db --output json | grep -q "pleye_readonly"; then
+            echo "::error::Database user 'pleye_readonly' (viewer) not found on pleye-db."
             echo "It is created from the cigaleapp/infrastructure repository (pleye.tf):"
-            echo "  resource hyperfluid_managed_postgresql_user pleye_preview (username 'pleye-preview', viewer)"
+            echo "  resource hyperfluid_managed_postgresql_user pleye_readonly (username 'pleye_readonly', viewer)"
             echo "Apply that change to the biodimedia environment, then re-run this PR."
             exit 1
           fi
@@ -122,7 +122,7 @@ jobs:
             hfctl apps update "$APP" \
               --image "$IMAGE" \
               --env-var "PREVIEW=true" \
-              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye-preview/internal-database-url" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye_readonly/internal-database-url" \
               --env-var "MASTER_KEY=$MASTER_KEY" \
               --wait --wait-timeout 300
           else
@@ -132,7 +132,7 @@ jobs:
               --port 3000 \
               --public \
               --env-var "PREVIEW=true" \
-              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye-preview/internal-database-url" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye_readonly/internal-database-url" \
               --env-var "MASTER_KEY=$MASTER_KEY" \
               --wait --wait-timeout 300
           fi
