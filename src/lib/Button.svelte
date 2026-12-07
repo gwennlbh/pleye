@@ -101,6 +101,8 @@
 		height: 1lh;
 		cursor: pointer;
 		white-space: nowrap;
+		display: flex;
+		align-items: center;
 
 		&:hover:not(:disabled) {
 			color: var(--accent);
