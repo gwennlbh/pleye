@@ -40,7 +40,6 @@
 		"globals": "^17.15.0",
 		"nanoid": "^6.0.2",
 		"octokit": "^5.0.7",
-		"postcss-preset-env": "^11.6.3",
 		"prettier": "^3.10.2",
 		"prettier-plugin-svelte": "^4.2.0",
 		"svelte": "^5.60.2",
