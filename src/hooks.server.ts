@@ -4,21 +4,33 @@ import { recordRequest } from '#lib/server/metrics.js';
 /**
  * Server-side request logging + metrics.
  *
- * Every request is logged (method, path, status, duration) so hot or slow
- * endpoints are easy to spot, and recorded as Prometheus metrics (request
- * volume + duration) served at `GET /metrics`.
+ * Every request is logged twice — once when it starts, once when it completes
+ * (method, path, status, duration) — so hot or slow endpoints are easy to spot
+ * and requests that never complete remain visible. Recorded as Prometheus
+ * metrics (request volume + duration) served at `GET /metrics`.
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	const start = performance.now();
-
-	const response = await resolve(event);
-
-	const durationMs = performance.now() - start;
 
 	// Use the original request URL: `event.url` can be rewritten while handling
 	// the request (e.g. remote-function calls report the page they were called
 	// from), which would hide which endpoint was actually hit.
 	const { pathname } = new URL(event.request.url);
+
+	// Log the start as well as the completion: a request that never finishes
+	// (server hang, runaway query) otherwise leaves no trace at all, since both
+	// the completion line and the metrics are only recorded once the response
+	// is done. When the server wedges, the last started-but-never-finished
+	// requests in the log are the prime suspects. The content-length, when
+	// present, flags requests carrying large payloads.
+	const contentLength = event.request.headers.get('content-length');
+	console.log(
+		`--> ${event.request.method} ${pathname}${contentLength ? ` (${contentLength}B)` : ''}`
+	);
+
+	const response = await resolve(event);
+
+	const durationMs = performance.now() - start;
 
 	recordRequest(
 		{
