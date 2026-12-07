@@ -176,8 +176,8 @@ export function buildChecklistItems(
 function renderChecklistItem(item: ChecklistItem): string {
 	const checkbox = item.checked ? 'x' : ' ';
 	const project = item.projectName ? ` (${item.projectName})` : '';
-	const locationText = `${basename(item.filePath)}:${item.line}`;
-	const locationHref = `file://./${item.filePath}:${item.line}:${item.column}`;
+	const locationText = basename(item.filePath);
+	const locationHref = `./${item.filePath}`;
 	const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
 	const link = item.traceViewerUrl ?? item.testPageUrl;
 	const name = link ? `[${escapeLinkText(item.title)}](<${link}>)` : escapeLinkText(item.title);
@@ -190,16 +190,15 @@ function renderChecklistItem(item: ChecklistItem): string {
  * Format (see GitHub issue #72):
  *
  * ```markdown
- * - [S] (project if relevant) [file location](file:// link to file location and line number, relative to repo root) [test name](link to playwright trace viewer)
+ * - [S] (project if relevant) [file location](./ path to file, relative to repo root) [test name](link to playwright trace viewer)
  * ```
  *
  * - `S` is `" "` (unchecked) if the test failed, `"x"` if it succeeded or flaked
  * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
  *   across some projects of a test; when `S` is identical across projects the item is collapsed
  *   into a single list entry without the project name
- * - the file location link shows only the file's basename and line number as its text (the
- *   directory part of the path can be long), while the link itself points to the full
- *   repo-root-relative path and line/column
+ * - the file location link shows the file's basename as its text (the directory part of the
+ *   path can be long), while the link itself points to the repo-root-relative path
  * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
  *   reporter (e.g. `outer › inner › does the thing`)
  *
@@ -299,36 +298,47 @@ function findItemForLine(
 }
 
 /**
- * Rewrites only the checkbox state of the tests an existing checklist lists, syncing them
- * with `items` (the current run's checklist rows). Everything else — line order, project
- * labels, file-location and trace links, any extra text — is preserved byte-for-byte.
- * Lines that aren't checklist items, or that don't match a current test, are left untouched.
+ * Rewrites the checkbox state of the tests an existing checklist lists, syncing them with
+ * `items` (the current run's checklist rows). Line order, project labels, file-location and
+ * trace links, and any extra text are preserved byte-for-byte; lines that aren't checklist
+ * items, or that don't match a current test, are left untouched.
+ *
+ * Tests that have started failing since the checklist was written (i.e. current unchecked
+ * rows the body doesn't mention) are appended, so re-syncing keeps a to-do list complete.
  *
  * Tests are matched by their title (the `describe › … › title` shown in the checklist),
  * disambiguated by project name when the same title appears more than once.
  */
 export function applyCheckboxUpdates(body: string, items: ChecklistItem[]): string {
 	const byTitle = buildTitleLookup(items);
-	return body
-		.split('\n')
-		.map((line) => {
-			// Keep a trailing carriage return (CRLF bodies) exactly as it was
-			const carriageReturn = line.endsWith('\r') ? '\r' : '';
-			const content = carriageReturn ? line.slice(0, -1) : line;
-			const updated = updateChecklistLine(content, byTitle, items);
-			return updated + carriageReturn;
-		})
-		.join('\n');
+	const matched = new Set<ChecklistItem>();
+	const lines = body.split('\n').map((line) => {
+		// Keep a trailing carriage return (CRLF bodies) exactly as it was
+		const carriageReturn = line.endsWith('\r') ? '\r' : '';
+		const content = carriageReturn ? line.slice(0, -1) : line;
+		const { text, item } = updateChecklistLine(content, byTitle, items);
+		if (item) matched.add(item);
+		return text + carriageReturn;
+	});
+
+	// Append current unchecked rows the body doesn't mention (tests that started failing)
+	const missing = items.filter((item) => !item.checked && !matched.has(item));
+	if (missing.length > 0) {
+		missing.sort(compareItems);
+		for (const item of missing) lines.push(renderChecklistItem(item));
+	}
+
+	return lines.join('\n');
 }
 
 function updateChecklistLine(
 	line: string,
 	byTitle: Map<string, ChecklistItem[]>,
 	items: ChecklistItem[]
-): string {
+): { text: string; item: ChecklistItem | null } {
 	// Only checklist rows start with `- [..]`; anything else passes through untouched
 	const match = line.match(/^(\s*-\s*)\[([^\]]*)\](.*)$/);
-	if (!match) return line;
+	if (!match) return { text: line, item: null };
 	const prefix = match[1];
 	const rest = match[3];
 	// Optional leading "(project)" label
@@ -336,9 +346,9 @@ function updateChecklistLine(
 	const projectName = projectMatch ? projectMatch[1] : null;
 	const afterProject = projectMatch ? rest.slice(projectMatch[0].length) : rest;
 	const title = extractTitle(afterProject);
-	if (title === null) return line;
+	if (title === null) return { text: line, item: null };
 	const item = findItemForLine(byTitle, items, title, projectName);
-	if (!item) return line;
+	if (!item) return { text: line, item: null };
 	// Replace only the checkbox; keep the rest of the line byte-for-byte
-	return `${prefix}[${item.checked ? 'x' : ' '}]${rest}`;
+	return { text: `${prefix}[${item.checked ? 'x' : ' '}]${rest}`, item };
 }
