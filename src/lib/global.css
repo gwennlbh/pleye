@@ -35,8 +35,9 @@ button.as-link {
 
 	&:is(button) {
 		appearance: none;
-		outline: none;
+		border: none;
 		background: none;
+		cursor: pointer;
 	}
 
 	&:is(button):is(:hover, :focus-visible) {
