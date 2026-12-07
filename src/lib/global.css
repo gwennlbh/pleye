@@ -39,6 +39,10 @@ button.as-link {
 		background: none;
 	}
 
+	&:is(button):is(:hover, :focus-visible) {
+		text-decoration: underline;
+	}
+
 	&:not(.sneaky):not(.subdued),
 	&:is(.sneaky):is(:hover, :focus-visible) {
 		color: var(--accent);
