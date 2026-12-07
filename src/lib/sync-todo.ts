@@ -1,6 +1,6 @@
 /**
- * The pleye URL baked into the sync-todo scripts (scripts/sync-todo.ps1 and
- * scripts/sync-todo.sh) as their default `-BaseUrl`/`--base-url`.
+ * The pleye URL baked into the sync-todo scripts (sync-todo.ps1 and
+ * sync-todo.sh, next to this file) as their default `-BaseUrl`/`--base-url`.
  *
  * The download routes rewrite it to the origin serving the script, so a copy
  * downloaded from a pleye instance defaults to that instance. Keep this in sync

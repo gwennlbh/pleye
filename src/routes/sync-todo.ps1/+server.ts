@@ -1,9 +1,9 @@
 import { text } from '@sveltejs/kit';
-import script from '../../../scripts/sync-todo.ps1?raw';
+import script from '#lib/sync-todo.ps1?raw';
 import { withSyncTodoBaseUrl } from '#lib/sync-todo.js';
 
 /**
- * Serves the TODO.md sync script (see scripts/sync-todo.ps1), with its default
+ * Serves the TODO.md sync script (src/lib/sync-todo.ps1), with its default
  * pleye URL set to this instance's origin.
  */
 export function GET({ url }) {
