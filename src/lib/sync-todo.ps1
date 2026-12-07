@@ -66,16 +66,39 @@ function Sync-PleyeTodo {
 	$url = '{0}/{1}/{2}/branches/{3}/checklist.md' -f $BaseUrl.TrimEnd('/'), $Owner, $Repo, $Branch
 	$utf8 = [System.Text.UTF8Encoding]::new($false) # UTF-8 without BOM
 
+	$method = 'Get'
 	if (-not (Test-Path -LiteralPath $todoFull)) {
 		Write-Host 'TODO.md not found - pulling the unchecked checklist into it...'
-		$body = (Invoke-WebRequest -Uri "$($url)?commit=$($Commit)&unchecked" -Headers $Headers -UseBasicParsing).Content
+		$requestUri = "$($url)?commit=$($Commit)&unchecked"
 	}
 	else {
 		Write-Host 'TODO.md exists - re-syncing its checkboxes (and slotting in new failures)...'
-		$existing = [System.IO.File]::ReadAllText($todoFull, $utf8)
-		$bytes    = $utf8.GetBytes($existing)
-		$body = (Invoke-WebRequest -Uri "$($url)?commit=$($Commit)" -Method Post -Body $bytes -Headers $Headers `
-			-ContentType 'text/markdown; charset=utf-8' -UseBasicParsing).Content
+		$existing   = [System.IO.File]::ReadAllText($todoFull, $utf8)
+		$bytes      = $utf8.GetBytes($existing)
+		$requestUri = "$($url)?commit=$($Commit)"
+		$method     = 'Post'
+	}
+
+	$request = @{
+		Uri             = $requestUri
+		Headers         = $Headers
+		UseBasicParsing = $true
+	}
+	if ($method -eq 'Post') {
+		$request.Method      = 'Post'
+		$request.Body        = $bytes
+		$request.ContentType = 'text/markdown; charset=utf-8'
+	}
+
+	try {
+		$body = (Invoke-WebRequest @request).Content
+	} catch {
+		# Invoke-WebRequest throws on non-2xx responses; the response text (pleye's
+		# error message) is in ErrorDetails - surface it instead of writing a broken
+		# TODO.md.
+		$responseText = $_.ErrorDetails.Message
+		if (-not $responseText) { $responseText = $_.Exception.Message }
+		throw "pleye responded with an error instead of the checklist:`n$responseText"
 	}
 
 	[System.IO.File]::WriteAllText($todoFull, $body, $utf8)

@@ -88,20 +88,41 @@ sync_pleye_todo() {
 		return 1
 	}
 
+	local request_url
+	local method='Get'
 	if [ ! -e "$todo_full" ]; then
 		echo "TODO.md not found - pulling the unchecked checklist into it..."
-		if ! curl -fsS -o "$tmp_out" "$url?commit=$commit&unchecked"; then
-			echo "sync_pleye_todo: request failed: $url?commit=$commit&unchecked" >&2
+		request_url="$url?commit=$commit&unchecked"
+	else
+		echo "TODO.md exists - re-syncing its checkboxes (and slotting in new failures)..."
+		request_url="$url?commit=$commit"
+		method='Post'
+	fi
+
+	# Capture the status code and the response body even on HTTP errors, so the error
+	# text pleye sends back can be shown instead of writing a broken TODO.md.
+	local status
+	if [ "$method" = 'Post' ]; then
+		if ! status="$(curl -sS -o "$tmp_out" -X POST -H 'Content-Type: text/markdown; charset=utf-8' --data-binary "@$todo_full" -w '%{http_code}' "$request_url")"; then
+			echo "sync_pleye_todo: request failed: $request_url" >&2
 			rm -f "$tmp_out"
 			return 1
 		fi
 	else
-		echo "TODO.md exists - re-syncing its checkboxes (and slotting in new failures)..."
-		if ! curl -fsS -o "$tmp_out" -X POST -H 'Content-Type: text/markdown; charset=utf-8' --data-binary "@$todo_full" "$url?commit=$commit"; then
-			echo "sync_pleye_todo: request failed: $url?commit=$commit" >&2
+		if ! status="$(curl -sS -o "$tmp_out" -w '%{http_code}' "$request_url")"; then
+			echo "sync_pleye_todo: request failed: $request_url" >&2
 			rm -f "$tmp_out"
 			return 1
 		fi
+	fi
+
+	if [ "$status" != '200' ]; then
+		local body
+		body="$(cat "$tmp_out")"
+		echo "sync_pleye_todo: unexpected HTTP $status from pleye:" >&2
+		printf '%s\n' "$body" >&2
+		rm -f "$tmp_out"
+		return 1
 	fi
 
 	mv "$tmp_out" "$todo_full" || { rm -f "$tmp_out"; echo "sync_pleye_todo: could not write $todo_full" >&2; return 1; }
