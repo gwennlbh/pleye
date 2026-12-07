@@ -8,16 +8,10 @@
 	import { commitURL, userProfileURL, workflowJobURL, workflowRunURL } from '#lib/github.js';
 	import StatusIcon from '#lib/StatusIcon.svelte';
 	import { aggregateRunResults, aggregateTestrunOutcomes, testrunIsOngoing } from '#lib/status.js';
-	import {
-		clamp,
-		commonPrefixAndSuffixTrimmer,
-		missingShardNumbers,
-		smartStringCompare
-	} from '#lib/utils.js';
+	import { clamp, commonPrefixAndSuffixTrimmer, smartStringCompare } from '#lib/utils.js';
 	import {
 		compareDesc as compareDatesDesc,
 		compareAsc as compareDatesAsc,
-		formatDistanceToNowStrict,
 		formatDuration,
 		intervalToDuration
 	} from 'date-fns';
@@ -209,12 +203,28 @@
 				.toSorted(([a], [b]) => smartStringCompare(jobNameTrimmer(a), jobNameTrimmer(b)))}
 
 			{@const trimmedShardNames = runsByJobName.map(([jobName]) => jobNameTrimmer(jobName).trim())}
-			{@const shardNumbers = fillMissingShards
-				? trimmedShardNames.map((name) => (/^\d+$/.test(name) ? Number(name) : null))
-				: trimmedShardNames.map(() => null)}
-			{@const missingShards = shardNumbers.every((n) => n !== null)
-				? missingShardNumbers(trimmedShardNames)
-				: null}
+			{@const runsByJob =
+				fillMissingShards && trimmedShardNames.every((shard) => !Number.isNaN(Number(shard)))
+					? Array.from({ length: Math.max(...trimmedShardNames.map(Number)) + 1 })
+							.map((_, i) => i + 1)
+							.map((i) => {
+								const found = runsByJobName.find(([name]) => Number(name) === i);
+								if (found) return found;
+								return [
+									i
+										.toString()
+										.padStart(Math.max(...trimmedShardNames.map((name) => name.length)), '0'),
+									[
+										{
+											id: `${runId}-placeholder-${i}`,
+											status: 'expecting',
+											testruns: [],
+											result: null
+										}
+									]
+								] as const;
+							})
+					: runsByJobName}
 
 			{@const outcome = aggregateRunResults(runsByJobName.map(([, attempts]) => attempts.at(-1)!))}
 
@@ -293,30 +303,20 @@
 					</summary>
 
 					<ul>
-						{#each runsByJobName as [jobName, runs], index (jobName)}
-							{@const shardNumber = shardNumbers[index]}
-							{@const prevShardNumber = index > 0 ? shardNumbers[index - 1] : null}
-							{#if missingShards && shardNumber !== null && prevShardNumber !== null}
-								{#each missingShards as placeholderNumber (placeholderNumber)}
-									{#if placeholderNumber > prevShardNumber && placeholderNumber < shardNumber}
-										<li class="testrun placeholder" title="Shard not started yet">
-											<span class="job-name subdued">[{placeholderNumber}]</span>
-											<span class="subdued">not yet there...</span>
-										</li>
-									{/if}
-								{/each}
-							{/if}
+						{#each runsByJob as [jobName, runs] (jobName)}
 							{@const hasReruns = runs.length > 1}
 							{#if hasReruns}
+								{const latest = $derived(runs.at(-1))}
 								<li class="testrun reruns-header">
 									<span class="subdued">
 										|{jobNameTrimmer(jobName)}]
 									</span>
 									<span class="subdued">
-										{runs.length} runs, latest was <RelativeTime
-											suffix
-											date={runs.at(-1)!.startedAt}
-										/>
+										{#if latest && 'startedAt' in latest}
+											{runs.length} runs, latest was <RelativeTime suffix date={latest.startedAt} />
+										{:else}
+											{runs.length} runs
+										{/if}
 									</span>
 								</li>
 							{/if}
@@ -337,7 +337,7 @@
 
 								<li class="testrun" class:has-progress-bar={run.status === 'in_progress'}>
 									<span class="job-name subdued" class:is-rerun={hasReruns}>
-										{#if hasReruns}
+										{#if hasReruns && 'githubJobId' in run}
 											| <ExternalLink
 												sneaky
 												url={workflowJobURL(repo, run)}
@@ -345,7 +345,7 @@
 											>
 												{i}
 											</ExternalLink>
-										{:else}
+										{:else if 'githubJobId' in run}
 											[<ExternalLink
 												sneaky
 												url={workflowJobURL(repo, run)}
@@ -353,6 +353,8 @@
 											>
 												{jobNameTrimmer(run.githubJobName)}
 											</ExternalLink>]
+										{:else}
+											[{jobNameTrimmer(jobName)}]
 										{/if}
 									</span>
 									{#if run.status === 'in_progress'}
@@ -437,6 +439,15 @@
 											<span class="step-progress"></span>
 											<span class="subdued">waiting...</span>
 										{/if}
+									{:else if run.status === 'expecting'}
+										<span class="icon">·</span>
+										<span class="failure"></span>
+										<span class="warning"></span>
+										<span class="success"></span>
+										<span class="progress"> ?/? </span>
+										<progress max="0" value="0"></progress>
+										<span class="step-progress"></span>
+										<span class="subdued">waiting...</span>
 									{:else if run.result === 'interrupted'}
 										<StatusIcon outcome={null} />
 										<span class="subdued">interrupted</span>
