@@ -33,6 +33,12 @@ button.as-link {
 	text-underline-offset: 3px;
 	color: unset;
 
+	&:is(button) {
+		appearance: none;
+		outline: none;
+		background: none;
+	}
+
 	&:not(.sneaky):not(.subdued),
 	&:is(.sneaky):is(:hover, :focus-visible) {
 		color: var(--accent);
