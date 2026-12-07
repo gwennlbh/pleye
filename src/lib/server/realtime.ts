@@ -1,4 +1,5 @@
 import { objectsEqual } from '#lib/utils.ts';
+import { sseConnectionClosed, sseConnectionOpened } from './metrics.js';
 import type {
 	StepIdentifierParams,
 	TestIdentifierParams
@@ -71,6 +72,8 @@ export function subscribe<Filters extends { [E in EventKind]?: EventFilter<E> }>
 
 	return new ReadableStream<EventOfKind<Extract<keyof Filters, EventKind>>>({
 		start(controller) {
+			sseConnectionOpened();
+
 			/** UUIDs of updates we've already seen */
 			// Initialize to all warehouse UUIDs to avoid sending old data on initial subscription
 			const seen = new Set(warehouse.filter(([key]) => key in filters).map(([_, uuid]) => uuid));
@@ -109,6 +112,7 @@ export function subscribe<Filters extends { [E in EventKind]?: EventFilter<E> }>
 			}, POLL_RATE_MS);
 		},
 		cancel() {
+			sseConnectionClosed();
 			clearInterval(interval);
 		}
 	});
