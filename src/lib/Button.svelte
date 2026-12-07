@@ -95,6 +95,10 @@
 		border: 1px solid var(--subdued);
 		border-radius: 0.25em;
 		padding: 0.1em 0.5em;
+		/* Pin the box to exactly one line so a button appearing/disappearing in a
+		   run summary doesn't change the row's height. Border-box (global reset)
+		   keeps the border inside this height. */
+		height: 1lh;
 		cursor: pointer;
 		white-space: nowrap;
 
