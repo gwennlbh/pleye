@@ -19,4 +19,7 @@ ENV VERSION=$VERSION
 
 EXPOSE 3000
 
-ENTRYPOINT [ "sh", "-c", "bun run db:migrate && bun run build/index.js" ]
+# Preview deployments (PREVIEW=true) run read-only against the production
+# database: they must not attempt migrations (which would fail against a
+# read-only database anyway). They skip the migration step entirely.
+ENTRYPOINT [ "sh", "-c", "if [ \"$PREVIEW\" = \"true\" ]; then exec bun run build/index.js; fi; bun run db:migrate && bun run build/index.js" ]

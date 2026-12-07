@@ -6,6 +6,7 @@ import { db } from '#lib/server/db/index.ts';
 import { and, eq } from 'drizzle-orm';
 import { json } from '@sveltejs/kit';
 import { push } from '#lib/server/realtime.js';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 const Outcome = createInsertSchema(testruns).get('outcome').extract('string');
 
@@ -23,6 +24,9 @@ export const _Body = type({
 });
 
 export async function POST({ params, request }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const data = await parsePayload(request, _Body);
 
 	let testrun = await findTestRun(params, data.githubJobId, data.test);

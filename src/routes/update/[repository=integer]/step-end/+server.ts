@@ -6,6 +6,7 @@ import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findTestRun, parsePayload, StepIdentifier } from '../common';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = type({
 	githubJobId: 'number',
@@ -15,6 +16,9 @@ export const _Body = type({
 });
 
 export async function POST({ request, params }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const data = await parsePayload(request, _Body);
 
 	const testrun = await findTestRun(params, data.githubJobId, data.step.test);

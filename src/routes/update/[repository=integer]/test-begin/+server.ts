@@ -7,6 +7,7 @@ import { findRepository, findRun, parsePayload } from '../common';
 import { error, json } from '@sveltejs/kit';
 import { push } from '#lib/server/realtime.js';
 import { escapeSlashes } from '#lib/utils.js';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = type({
 	githubJobId: 'number',
@@ -23,6 +24,9 @@ export const _Body = type({
 });
 
 export async function POST({ params, request }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const data = await parsePayload(request, _Body);
 
 	const repository = await findRepository(params);

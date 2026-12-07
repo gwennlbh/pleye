@@ -1,5 +1,6 @@
 import { command, query, requested } from '$app/server';
 import { error } from '@sveltejs/kit';
+import { preview } from '#lib/server/readonly.js';
 import { parseDuration } from '#lib/durations.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as tables from '#lib/server/db/schema.ts';
@@ -152,6 +153,12 @@ export const testsWithLatestTestrunOnBranch = query(
 );
 
 /**
+ * True when this app runs as a read-only preview deployment. Hidden client-side
+ * mutation controls (e.g. the "mark done" button) key off this.
+ */
+export const previewMode = query(async () => preview);
+
+/**
  * Manually mark a stuck workflow run (a group of `runs` sharing a `githubRunId`)
  * as completed. Used when pleye fails to receive the GitHub webhook events that
  * would normally transition the runs from `in_progress` to `completed`.
@@ -166,6 +173,8 @@ export const markRunDone = command(
 		githubRunId: 'number'
 	}),
 	async ({ repoId, githubRunId }) => {
+		if (preview) error(405, 'Preview deployment: read-only.');
+
 		const groupRuns = await db.query.runs.findMany({
 			where: and(eq(tables.runs.repositoryId, repoId), eq(tables.runs.githubRunId, githubRunId))
 		});

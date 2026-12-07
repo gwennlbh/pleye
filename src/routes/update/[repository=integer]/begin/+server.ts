@@ -6,6 +6,7 @@ import { createInsertSchema } from 'drizzle-arktype';
 import { findRepository, parsePayload } from '../common.js';
 import { and, eq } from 'drizzle-orm';
 import { push } from '#lib/server/realtime.js';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = type({
 	run: createInsertSchema(runs).omit('id', 'repositoryId', 'completedAt', 'result', 'status'),
@@ -13,6 +14,9 @@ export const _Body = type({
 });
 
 export async function POST({ request, params }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const data = await parsePayload(request, _Body);
 
 	const repository = await findRepository(params);

@@ -1,0 +1,157 @@
+name: Preview deployments
+
+# Builds the image of a pull request and deploys it to Hyperfluid as a new,
+# read-only preview app named pleye-preview-<number>. Preview deployments
+# serve data from the production database through a read-only (viewer) user;
+# they never write anything. The preview app is deleted when the PR is closed.
+#
+# One-time setup (see the cigaleapp/infrastructure repository):
+#   1. Create a read-only (viewer) database user on the production cluster,
+#      username `pleye-preview`. The platform then manages the read-only
+#      internal-database-url secret for it automatically; this workflow
+#      references that managed secret by path and never stores or prints
+#      the URL itself.
+#
+# Required secrets:
+#   HYPERFLUID_SERVICE_ACCOUNT — service account used to authenticate hfctl
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Preview pleye-preview-${{ github.event.pull_request.number }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push the image to ghcr.io
+      pull-requests: write # comment on the PR with the preview URL (best-effort)
+    env:
+      SA: ${{ secrets.HYPERFLUID_SERVICE_ACCOUNT }}
+      ENV: biodimedia
+      APP_PREFIX: pleye-preview
+    steps:
+      - name: Checkout PR head
+        if: github.event.action != 'closed'
+        uses: actions/checkout@v5
+        with:
+          # refs/pull/<n>/head resolves both same-repo and fork PR heads with a
+          # read-only token; head.sha of a fork is not readable.
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+
+      - name: Install and authenticate hfctl
+        run: |
+          echo "$SA" > sa.json
+          curl -fsSL https://ai.meso.umontpellier.fr/downloads/install.sh | sh
+          hfctl auth login --service-account sa.json
+          hfctl config set env "$ENV"
+          rm -f sa.json
+
+      - name: Delete the preview app (PR closed)
+        if: github.event.action == 'closed'
+        run: |
+          APP="$APP_PREFIX-${{ github.event.pull_request.number }}"
+          echo "Deleting preview app: $APP"
+          hfctl apps delete "$APP" --yes
+
+      - name: Get some info for image metadata from Github API
+        if: github.event.action != 'closed'
+        id: meta
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "description=$(gh api repos/${{ github.repository }} --jq .description)" >> $GITHUB_OUTPUT
+          echo "created_at=$(date --utc --iso-8601=seconds)" >> $GITHUB_OUTPUT
+          echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Log in to ghcr.io
+        if: github.event.action != 'closed'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push the preview image
+        if: github.event.action != 'closed'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:pr-${{ github.event.pull_request.number }}-${{ steps.meta.outputs.short_sha }}
+          file: ./Dockerfile
+          build-args: |
+            description=${{ steps.meta.outputs.description }}
+            created_at=${{ steps.meta.outputs.created_at }}
+            revision=${{ github.event.pull_request.head.sha }}
+            repository=https://github.com/${{ github.repository }}
+
+      - name: Check the read-only database user exists
+        if: github.event.action != 'closed'
+        run: |
+          if ! hfctl db users list pleye-db --output json | grep -q "pleye-preview"; then
+            echo "::error::Database user 'pleye-preview' (viewer) not found on pleye-db."
+            echo "It is created from the cigaleapp/infrastructure repository (pleye.tf):"
+            echo "  resource hyperfluid_managed_postgresql_user pleye_preview (username 'pleye-preview', viewer)"
+            echo "Apply that change to the biodimedia environment, then re-run this PR."
+            exit 1
+          fi
+
+      - name: Deploy the preview app
+        if: github.event.action != 'closed'
+        id: deploy
+        run: |
+          NUMBER="${{ github.event.pull_request.number }}"
+          APP="$APP_PREFIX-$NUMBER"
+          IMAGE="ghcr.io/${{ github.repository }}:pr-$NUMBER-${{ steps.meta.outputs.short_sha }}"
+
+          # A fresh, per-deployment MASTER_KEY: previews share no webhook secrets
+          # with production, so a stray webhook landing on a preview is rejected.
+          # Mask it so it never appears in the logs.
+          MASTER_KEY="$(openssl rand -base64 24)"
+          echo "::add-mask::$MASTER_KEY"
+
+          if hfctl apps get "$APP" > /dev/null 2>&1; then
+            echo "Updating existing preview app $APP to $IMAGE"
+            hfctl apps update "$APP" \
+              --image "$IMAGE" \
+              --env-var "PREVIEW=true" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye-preview/internal-database-url" \
+              --env-var "MASTER_KEY=$MASTER_KEY" \
+              --wait --wait-timeout 300
+          else
+            echo "Creating preview app $APP from $IMAGE"
+            hfctl apps create --name "$APP" \
+              --image "$IMAGE" \
+              --port 3000 \
+              --public \
+              --env-var "PREVIEW=true" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye-preview/internal-database-url" \
+              --env-var "MASTER_KEY=$MASTER_KEY" \
+              --wait --wait-timeout 300
+          fi
+
+          echo "app=$APP" >> $GITHUB_OUTPUT
+          echo "image=$IMAGE" >> $GITHUB_OUTPUT
+          echo "url=$(hfctl apps get "$APP" --output json 2>/dev/null | jq -r '.host // .url // .public_url // .fqdn // empty')" >> $GITHUB_OUTPUT
+
+      - name: Comment on the PR
+        if: github.event.action != 'closed'
+        run: |
+          NUMBER="${{ github.event.pull_request.number }}"
+          APP="${{ steps.deploy.outputs.app }}"
+          IMAGE="${{ steps.deploy.outputs.image }}"
+          URL="${{ steps.deploy.outputs.url }}"
+          BODY=$(printf '## Preview deployment\n\n- **App**: `%s`\n- **Image**: `%s`\n- **Read-only**: yes — serves data from the production database via a read-only database user; migrations are skipped and writes are refused with 405.\n' "$APP" "$IMAGE")
+          if [ -n "$URL" ]; then
+            BODY+=$'\n- **Preview URL**: '"$URL"
+          else
+            BODY+=$'\n- Open the app in the Hyperfluid console to find its URL.'
+          fi
+          gh pr comment "$NUMBER" --body "$BODY" || echo "::warning::Could not comment on the PR (this does not affect the deployment)"
