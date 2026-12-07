@@ -40,6 +40,9 @@ jobs:
       SA: ${{ secrets.HYPERFLUID_SERVICE_ACCOUNT }}
       ENV: biodimedia
       APP_PREFIX: pleye-preview
+      # Read-only database used by previews (change these two to retarget).
+      DB_NAME: pleye-db
+      DB_USER: pleye_readonly
     steps:
       - name: Checkout PR head
         if: github.event.action != 'closed'
@@ -100,10 +103,10 @@ jobs:
       - name: Check the read-only database user exists
         if: github.event.action != 'closed'
         run: |
-          if ! hfctl db users list pleye-db --output json | grep -q "pleye_readonly"; then
-            echo "::error::Database user 'pleye_readonly' (viewer) not found on pleye-db."
+          if ! hfctl db users list "$DB_NAME" --output json | grep -q "$DB_USER"; then
+            echo "::error::Database user '$DB_USER' (viewer) not found on $DB_NAME."
             echo "It is created from the cigaleapp/infrastructure repository (pleye.tf):"
-            echo "  resource hyperfluid_managed_postgresql_user pleye_readonly (username 'pleye_readonly', viewer)"
+            echo "  resource hyperfluid_managed_postgresql_user (username '$DB_USER', viewer)"
             echo "Apply that change to the biodimedia environment, then re-run this PR."
             exit 1
           fi
@@ -128,7 +131,7 @@ jobs:
               --image "$IMAGE" \
               --tier large \
               --env-var "PREVIEW=true" \
-              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye_readonly/internal-database-url" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/${DB_NAME}/user/${DB_USER}/internal-database-url" \
               --env-var "MASTER_KEY=$MASTER_KEY" \
               --wait --wait-timeout 300
           else
@@ -139,7 +142,7 @@ jobs:
               --port 3000 \
               --public \
               --env-var "PREVIEW=true" \
-              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye_readonly/internal-database-url" \
+              --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/${DB_NAME}/user/${DB_USER}/internal-database-url" \
               --env-var "MASTER_KEY=$MASTER_KEY" \
               --wait --wait-timeout 300
           fi
