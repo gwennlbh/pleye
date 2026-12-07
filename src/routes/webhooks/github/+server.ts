@@ -8,6 +8,7 @@ import { WorkflowJobEvent, onWorkflowJob } from './workflow-job.js';
 import { CreateEvent, onCreate } from './create.js';
 import { PullRequestEvent, onPullRequest } from './pull-request.js';
 import { RepositoryEvent, onRepository } from './repository.js';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 const Webhook = new Webhooks({
 	secret: env.MASTER_KEY
@@ -24,6 +25,9 @@ const Events = {
 const EventName = type.enumerated(...keys(Events));
 
 export async function POST({ request }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const raw = await request.text();
 
 	// Validate webhook signature

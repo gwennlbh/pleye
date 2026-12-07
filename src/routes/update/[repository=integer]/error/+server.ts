@@ -4,6 +4,7 @@ import { type } from 'arktype';
 import { findRun } from '../common';
 import { createInsertSchema } from 'drizzle-arktype';
 import { json } from '@sveltejs/kit';
+import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = type({
 	githubJobId: 'number.integer > 0',
@@ -11,6 +12,9 @@ export const _Body = type({
 });
 
 export async function POST({ request, params }) {
+	const refused = readonlyRefused();
+	if (refused) return refused;
+
 	const body = await request.json();
 	const data = _Body.assert(body);
 

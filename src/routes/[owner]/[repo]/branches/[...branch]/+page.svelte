@@ -18,7 +18,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
-	import { expectedTestrunDuration, markRunDone, runsOfBranch } from './data.remote.js';
+	import { expectedTestrunDuration, markRunDone, previewMode, runsOfBranch } from './data.remote.js';
 	import { holdingKeys } from '../../../../+layout.svelte';
 	import { tick } from 'svelte';
 	import RelativeTime from '#lib/RelativeTime.svelte';
@@ -36,6 +36,7 @@
 	const completed = $derived(
 		await runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
 	);
+	const isPreview = $derived(await previewMode());
 
 	const currently = $derived(await testsWithLatestTestrun({ ...params, repoId: repo.id }));
 
@@ -295,7 +296,7 @@
 								{commitAuthorName}
 							{/if}
 						</span>
-						{#if inProgress}
+						{#if inProgress && !isPreview}
 							<button
 								class="mark-done"
 								disabled={markingDone.has(runId)}
