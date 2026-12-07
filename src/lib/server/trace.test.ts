@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { rm } from 'node:fs/promises';
@@ -386,5 +386,52 @@ describe('parseTrace (integration)', () => {
 	it('rejects with a useful error when the zip is unreachable', async () => {
 		// Closed port on localhost: connection refused.
 		await expect(parseTrace('http://127.0.0.1:1/viewer?trace=%2Ftrace.zip')).rejects.toThrow();
+	});
+
+	it('streams the CLI output to the server logs', async () => {
+		const origin = await serveZip();
+		const viewerUrl = `${origin}/viewer?trace=${encodeURIComponent('/trace.zip')}`;
+
+		const logged: string[] = [];
+		const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+			logged.push(args.map((a) => String(a)).join(' '));
+		});
+		const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+			logged.push(args.map((a) => String(a)).join(' '));
+		});
+
+		try {
+			await parseTrace(viewerUrl);
+		} finally {
+			logSpy.mockRestore();
+			errorSpy.mockRestore();
+		}
+
+		const traceCliLogs = logged.filter((l) => l.startsWith('[trace-cli]'));
+		// Every CLI invocation is announced, its output is streamed line by
+		// line while it runs, and its exit is reported — so a parse that gets
+		// killed mid-way still leaves a trail in the logs.
+		expect(traceCliLogs.some((l) => l.includes('running: trace open'))).toBe(true);
+		expect(traceCliLogs.some((l) => l.includes('running: trace console'))).toBe(true);
+		expect(traceCliLogs.some((l) => l.includes('running: trace attachments'))).toBe(true);
+		expect(traceCliLogs.some((l) => l.includes('stdout:') && l.includes('Hello world'))).toBe(true);
+		expect(traceCliLogs.filter((l) => l.includes('exited with code 0'))).toHaveLength(3);
+	});
+
+	it('reports a failing CLI run with a description of the failure', async () => {
+		// A zip whose trace file is not a valid trace makes the CLI fail.
+		const buf = zip([{ name: 'trace.trace', data: Buffer.from('not a valid trace', 'utf8') }]);
+		server = createServer((req, res) => {
+			res.writeHead(200, {
+				'Content-Type': 'application/zip',
+				'Content-Length': buf.length
+			});
+			res.end(buf);
+		});
+		await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+		const address = server.address() as AddressInfo;
+		const viewerUrl = `http://127.0.0.1:${address.port}/viewer?trace=${encodeURIComponent('/trace.zip')}`;
+
+		await expect(parseTrace(viewerUrl)).rejects.toThrow(/Playwright trace CLI failed/);
 	});
 });

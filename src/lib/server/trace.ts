@@ -1,13 +1,10 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 
 import { traceZipUrl } from '#lib/trace-zip.ts';
-
-const execFileAsync = promisify(execFile);
 
 const FETCH_TIMEOUT_MS = 30_000;
 // Large traces are loaded by the CLI several times over (extraction, then one
@@ -67,7 +64,7 @@ interface CliFailure {
 }
 
 /**
- * Builds a human-readable description of a failed `runCli` call. execFile
+ * Builds a human-readable description of a failed CLI run. Raw child-process
  * errors otherwise get reduced to a bare "Command failed" message with the
  * exit code missing, which makes the server logs nearly useless for diagnosing
  * the failure in production.
@@ -85,7 +82,7 @@ export function describeCliError(error: unknown): string {
 
 	let reason: string;
 	if (e.killed && e.signal === 'SIGTERM') {
-		// execFile's timeout kills the child with SIGTERM.
+		// The CLI timeout kills the child with SIGTERM.
 		reason = `timed out after ${Math.round(CLI_TIMEOUT_MS / 1000)}s`;
 	} else if (e.killed) {
 		// Killed by something else, e.g. SIGKILL on OOM.
@@ -113,18 +110,171 @@ export function describeCliError(error: unknown): string {
 	return stderr ? `${reason}: ${cap(stderr)}` : reason;
 }
 
+/**
+ * Buffers chunks from a CLI output stream and logs them one line at a time,
+ * so lines stay readable even when a chunk ends mid-line, and interleaved
+ * stdout/stderr stays attributable to its stream.
+ */
+function createLineLogger(prefix: string, log: (line: string) => void) {
+	let pending = '';
+	return {
+		push(chunk: string) {
+			pending += chunk;
+			const lines = pending.split('\n');
+			pending = lines.pop() ?? '';
+			for (const line of lines) {
+				log(`${prefix} ${line}`);
+			}
+		},
+		flush() {
+			if (pending) {
+				log(`${prefix} ${pending}`);
+				pending = '';
+			}
+		}
+	};
+}
+
+/**
+ * Runs one `playwright trace` CLI invocation, streaming its stdout and stderr
+ * to the server logs as they are produced.
+ *
+ * The output is logged while the CLI runs — not only after it finishes — so a
+ * parse that dies mid-way (e.g. the container getting OOM-killed) still leaves
+ * the CLI's last words in the server logs. The full stdout is also collected
+ * and returned for parsing; stderr is only used for error reporting.
+ */
+async function spawnTraceCli(cwd: string, ...args: string[]): Promise<string> {
+	const label = `trace ${args.join(' ')}`;
+	const child = spawn(process.execPath, [playwrightCliPath(), 'trace', ...args], {
+		cwd,
+		stdio: ['ignore', 'pipe', 'pipe']
+	});
+
+	const startedAt = performance.now();
+	console.log(`[trace-cli] running: ${label}`);
+
+	const stdoutChunks: string[] = [];
+	const stderrChunks: string[] = [];
+	let stdoutBytes = 0;
+	let stderrBytes = 0;
+	let timedOut = false;
+	let bufferOverflow = false;
+	let settled = false;
+
+	const logStdout = createLineLogger(`[trace-cli] ${label} stdout:`, (line) => console.log(line));
+	const logStderr = createLineLogger(`[trace-cli] ${label} stderr:`, (line) => console.error(line));
+
+	child.stdout?.setEncoding('utf8');
+	child.stderr?.setEncoding('utf8');
+
+	child.stdout?.on('data', (chunk: string) => {
+		stdoutBytes += Buffer.byteLength(chunk);
+		if (stdoutBytes > MAX_CLI_BUFFER) {
+			// Keep the old execFile maxBuffer behaviour: stop collecting and
+			// kill the child. Everything logged up to here stays in the logs.
+			bufferOverflow = true;
+			child.kill('SIGTERM');
+		} else {
+			stdoutChunks.push(chunk);
+		}
+		logStdout.push(chunk);
+	});
+
+	child.stderr?.on('data', (chunk: string) => {
+		stderrBytes += Buffer.byteLength(chunk);
+		if (stderrBytes > MAX_CLI_BUFFER) {
+			bufferOverflow = true;
+			child.kill('SIGTERM');
+		} else {
+			stderrChunks.push(chunk);
+		}
+		logStderr.push(chunk);
+	});
+
+	const timeout = setTimeout(() => {
+		timedOut = true;
+		child.kill('SIGTERM');
+	}, CLI_TIMEOUT_MS);
+
+	return new Promise<string>((resolve, reject) => {
+		child.on('error', (error) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timeout);
+			reject(error);
+		});
+
+		child.on('close', (code, signal) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timeout);
+
+			logStdout.flush();
+			logStderr.flush();
+
+			const durationMs = Math.round(performance.now() - startedAt);
+			const stdout = stdoutChunks.join('');
+			const stderr = stderrChunks.join('');
+
+			let outcome: string;
+			let failure: (Error & CliFailure) | null = null;
+
+			if (timedOut) {
+				outcome = `timed out after ${Math.round(CLI_TIMEOUT_MS / 1000)}s`;
+				failure = Object.assign(new Error(`Command failed: ${label}`), {
+					killed: true,
+					signal: 'SIGTERM',
+					stdout,
+					stderr
+				});
+			} else if (bufferOverflow) {
+				outcome = `output exceeded the ${Math.round(MAX_CLI_BUFFER / 1024 / 1024)}MB buffer limit`;
+				failure = Object.assign(new Error(`Command failed: ${label}`), {
+					code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+					stdout,
+					stderr
+				});
+			} else if (signal !== null) {
+				outcome = `killed by ${signal}`;
+				failure = Object.assign(new Error(`Command failed: ${label}`), {
+					killed: true,
+					signal,
+					stdout,
+					stderr
+				});
+			} else if (code !== 0) {
+				outcome = `exited with code ${code}`;
+				failure = Object.assign(new Error(`Command failed: ${label}`), {
+					code,
+					stdout,
+					stderr
+				});
+			} else {
+				outcome = 'exited with code 0';
+			}
+
+			console.log(
+				`[trace-cli] ${label} ${outcome} after ${durationMs}ms (stdout: ${stdoutBytes} bytes, stderr: ${stderrBytes} bytes)`
+			);
+
+			if (failure) {
+				reject(failure);
+			} else {
+				resolve(stdout);
+			}
+		});
+	});
+}
+
+/**
+ * Wraps a failed CLI run with a description of what went wrong, so the server
+ * logs (and the error shown to the user) say more than a bare "Command
+ * failed".
+ */
 async function runCli(cwd: string, ...args: string[]): Promise<string> {
 	try {
-		const { stdout } = await execFileAsync(
-			process.execPath,
-			[playwrightCliPath(), 'trace', ...args],
-			{
-				cwd,
-				timeout: CLI_TIMEOUT_MS,
-				maxBuffer: MAX_CLI_BUFFER
-			}
-		);
-		return stdout;
+		return await spawnTraceCli(cwd, ...args);
 	} catch (e) {
 		throw new Error(
 			`Playwright trace CLI failed (${describeCliError(e)}): trace ${args.join(' ')}`,
