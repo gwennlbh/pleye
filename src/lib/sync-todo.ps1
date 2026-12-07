@@ -63,18 +63,18 @@ function Sync-PleyeTodo {
 
 	# Absolute path, so it works regardless of the .NET current directory
 	$todoFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($TodoPath)
-	$url = '{0}/{1}/{2}/branches/{3}/{4}/checklist.md' -f $BaseUrl.TrimEnd('/'), $Owner, $Repo, $Branch, $Commit
+	$url = '{0}/{1}/{2}/branches/{3}/checklist.md' -f $BaseUrl.TrimEnd('/'), $Owner, $Repo, $Branch
 	$utf8 = [System.Text.UTF8Encoding]::new($false) # UTF-8 without BOM
 
 	if (-not (Test-Path -LiteralPath $todoFull)) {
 		Write-Host 'TODO.md not found - pulling the unchecked checklist into it...'
-		$body = (Invoke-WebRequest -Uri "$($url)?unchecked" -Headers $Headers -UseBasicParsing).Content
+		$body = (Invoke-WebRequest -Uri "$($url)?commit=$($Commit)&unchecked" -Headers $Headers -UseBasicParsing).Content
 	}
 	else {
 		Write-Host 'TODO.md exists - re-syncing its checkboxes (and slotting in new failures)...'
 		$existing = [System.IO.File]::ReadAllText($todoFull, $utf8)
 		$bytes    = $utf8.GetBytes($existing)
-		$body = (Invoke-WebRequest -Uri $url -Method Post -Body $bytes -Headers $Headers `
+		$body = (Invoke-WebRequest -Uri "$($url)?commit=$($Commit)" -Method Post -Body $bytes -Headers $Headers `
 			-ContentType 'text/markdown; charset=utf-8' -UseBasicParsing).Content
 	}
 

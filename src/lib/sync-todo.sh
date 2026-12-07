@@ -80,7 +80,7 @@ sync_pleye_todo() {
 		*)  todo_full="$PWD/$todo_path" ;;
 	esac
 	base_url="${base_url%/}"
-	url="$base_url/$owner/$repo/branches/$branch/$commit/checklist.md"
+	url="$base_url/$owner/$repo/branches/$branch/checklist.md"
 
 	local tmp_out
 	tmp_out="$(mktemp "${TMPDIR:-/tmp}/pleye-todo.XXXXXX")" || {
@@ -90,15 +90,15 @@ sync_pleye_todo() {
 
 	if [ ! -e "$todo_full" ]; then
 		echo "TODO.md not found - pulling the unchecked checklist into it..."
-		if ! curl -fsS -o "$tmp_out" "$url?unchecked"; then
-			echo "sync_pleye_todo: request failed: $url?unchecked" >&2
+		if ! curl -fsS -o "$tmp_out" "$url?commit=$commit&unchecked"; then
+			echo "sync_pleye_todo: request failed: $url?commit=$commit&unchecked" >&2
 			rm -f "$tmp_out"
 			return 1
 		fi
 	else
 		echo "TODO.md exists - re-syncing its checkboxes (and slotting in new failures)..."
-		if ! curl -fsS -o "$tmp_out" -X POST -H 'Content-Type: text/markdown; charset=utf-8' --data-binary "@$todo_full" "$url"; then
-			echo "sync_pleye_todo: request failed: $url" >&2
+		if ! curl -fsS -o "$tmp_out" -X POST -H 'Content-Type: text/markdown; charset=utf-8' --data-binary "@$todo_full" "$url?commit=$commit"; then
+			echo "sync_pleye_todo: request failed: $url?commit=$commit" >&2
 			rm -f "$tmp_out"
 			return 1
 		fi
