@@ -18,7 +18,8 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
-	import { buildChecklistMarkdown, type ChecklistTestrun } from '#lib/checklist.js';
+	import Button from '#lib/Button.svelte';
+	import { buildChecklistMarkdown } from '#lib/checklist.js';
 	import { copyTextToClipboard } from '#lib/clipboard.js';
 	import {
 		checklistForRun,
@@ -69,69 +70,25 @@
 
 	const opened = new SvelteSet<number>();
 
-	const markingDone = new SvelteSet<number>();
 	async function markDone(githubRunId: number) {
-		if (markingDone.has(githubRunId)) return;
-		markingDone.add(githubRunId);
-
-		try {
-			await markRunDone({ repoId: repo.id, githubRunId }).updates(
-				runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' }),
-				runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
-			);
-		} finally {
-			markingDone.delete(githubRunId);
-		}
+		await markRunDone({ repoId: repo.id, githubRunId }).updates(
+			runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' }),
+			runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
+		);
 	}
 
-	const copyingChecklist = new SvelteSet<number>();
-	const copiedChecklist = new SvelteSet<number>();
-
 	async function copyChecklist(githubRunId: number) {
-		if (copyingChecklist.has(githubRunId)) return;
-		copyingChecklist.add(githubRunId);
+		const testruns = await checklistForRun({
+			...params,
+			repoId: repo.id,
+			githubRunId,
+			origin: window.location.origin
+		});
 
-		try {
-			const data = await checklistForRun({ repoId: repo.id, githubRunId });
+		const markdown = buildChecklistMarkdown(testruns);
 
-			const origin = window.location.origin;
-			const testruns: ChecklistTestrun[] = data.runs.flatMap((run) =>
-				run.testruns.map((tr) => {
-					const test = tr.test;
-
-					return {
-						testId: tr.testId,
-						title: test.title,
-						filePath: test.filePath,
-						path: test.path,
-						locationInFile: test.locationInFile,
-						projectId: tr.projectId,
-						projectName: tr.projectName,
-						outcome: tr.outcome,
-						expectedStatus: tr.expectedStatus,
-						traceViewerUrl: tr.traceViewerUrl,
-						testPageUrl: new URL(
-							linkToTest({ owner: params.owner, repo: params.repo }, test, params.branch),
-							origin
-						).toString(),
-						startedAt: tr.startedAt
-					};
-				})
-			);
-
-			const markdown = buildChecklistMarkdown(testruns);
-
-			if (!(await copyTextToClipboard(markdown))) {
-				console.error('Failed to copy checklist to the clipboard.');
-				return;
-			}
-
-			copiedChecklist.add(githubRunId);
-			setTimeout(() => copiedChecklist.delete(githubRunId), 1500);
-		} catch (err) {
-			console.error('Failed to build or copy the checklist.', err);
-		} finally {
-			copyingChecklist.delete(githubRunId);
+		if (!(await copyTextToClipboard(markdown))) {
+			throw new Error('Failed to copy checklist to the clipboard.');
 		}
 	}
 
@@ -342,33 +299,26 @@
 						</span>
 						<span class="summary-buttons">
 							{#if inProgress && !isPreview}
-								<button
-									class="mark-done"
-									disabled={markingDone.has(runId)}
-									title="Mark this run as done (use when pleye missed the webhook events)"
-									onclick={(e) => {
-										e.stopPropagation();
-										void markDone(runId);
+								<Button
+									onclick={(event) => {
+										event.stopPropagation();
+										return markDone(runId);
 									}}
+									title="Mark this run as done (use when pleye missed the webhook events)"
 								>
-									{markingDone.has(runId) ? '…' : 'mark done'}
-								</button>
+									mark done
+								</Button>
 							{/if}
-							<button
-								class="checklist"
-								disabled={copyingChecklist.has(runId)}
-								title="Copy a markdown list of tests to do (for this run)"
-								onclick={(e) => {
-									e.stopPropagation();
-									void copyChecklist(runId);
+							<Button
+								onclick={(event) => {
+									event.stopPropagation();
+									return copyChecklist(runId);
 								}}
+								success="copied!"
+								title="Copy a markdown list of tests to do (for this run)"
 							>
-								{copyingChecklist.has(runId)
-									? '…'
-									: copiedChecklist.has(runId)
-										? 'copied!'
-										: 'checklist'}
-							</button>
+								checklist
+							</Button>
 						</span>
 					</summary>
 
@@ -625,28 +575,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5em;
-	}
-
-	.mark-done,
-	.checklist {
-		font: inherit;
-		color: var(--subdued);
-		background: none;
-		border: 1px solid var(--subdued);
-		border-radius: 0.25em;
-		padding: 0.1em 0.5em;
-		cursor: pointer;
-		white-space: nowrap;
-
-		&:hover:not(:disabled) {
-			color: var(--accent);
-			border-color: var(--accent);
-		}
-
-		&:disabled {
-			opacity: 0.5;
-			cursor: default;
-		}
 	}
 
 	ul li {

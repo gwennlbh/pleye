@@ -1,9 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { buildChecklistMarkdown, type ChecklistTestrun } from '#lib/checklist.ts';
+import { buildChecklistMarkdown } from '#lib/checklist.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as tables from '#lib/server/db/schema.ts';
-import { getLatestChecklistRunData } from '#lib/server/checklist.ts';
-import { linkToTest } from '../../../../[...test]/links.js';
+import { getLatestChecklistRunData, toChecklistTestruns } from '#lib/server/checklist.ts';
 import { and, eq } from 'drizzle-orm';
 
 export async function GET({ params, url }) {
@@ -30,32 +29,12 @@ export async function GET({ params, url }) {
 		error(404, detail);
 	}
 
-	const origin = url.origin;
-
-	const testruns: ChecklistTestrun[] = data.runs.flatMap((run) =>
-		run.testruns.map((testrun): ChecklistTestrun => {
-			const test = testrun.test;
-			const testPageUrl = new URL(
-				linkToTest({ owner: params.owner, repo: params.repo }, test, branch),
-				origin
-			).toString();
-
-			return {
-				testId: testrun.testId,
-				title: test.title,
-				filePath: test.filePath,
-				path: test.path,
-				locationInFile: test.locationInFile,
-				projectId: testrun.projectId,
-				projectName: testrun.projectName,
-				outcome: testrun.outcome,
-				expectedStatus: testrun.expectedStatus,
-				traceViewerUrl: testrun.traceViewerUrl,
-				testPageUrl,
-				startedAt: testrun.startedAt
-			};
-		})
-	);
+	const testruns = toChecklistTestruns(data, {
+		origin: url.origin,
+		owner: params.owner,
+		repo: params.repo,
+		branch
+	});
 
 	const markdown = buildChecklistMarkdown(testruns);
 

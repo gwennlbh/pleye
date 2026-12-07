@@ -1,6 +1,8 @@
 import { db } from '#lib/server/db/index.ts';
 import * as tables from '#lib/server/db/schema.ts';
 import { and, eq, inArray } from 'drizzle-orm';
+import { linkToTest } from '../../routes/[owner]/[repo]/[...test]/links.js';
+import type { ChecklistTestrun } from '#lib/checklist.js';
 
 /**
  * Shared data access for the "copy markdown checklist of tests to do" feature
@@ -234,4 +236,46 @@ export async function getLatestChecklistRunData({
 			testruns: testrunsByRunId.get(run.id) ?? []
 		}))
 	};
+}
+
+/**
+ * Flattens a workflow run's data into the checklist testruns consumed by
+ * `buildChecklistMarkdown`, resolving each test's pleye page URL from the
+ * given origin, repository and branch. Shared by the branch page's copy
+ * button (remote query) and the checklist.md API route.
+ */
+export function toChecklistTestruns(
+	data: ChecklistRunData,
+	{
+		origin,
+		owner,
+		repo,
+		branch
+	}: {
+		origin: string;
+		owner: string;
+		repo: string;
+		branch: string;
+	}
+): ChecklistTestrun[] {
+	return data.runs.flatMap((run) =>
+		run.testruns.map((testrun): ChecklistTestrun => {
+			const test = testrun.test;
+
+			return {
+				testId: testrun.testId,
+				title: test.title,
+				filePath: test.filePath,
+				path: test.path,
+				locationInFile: test.locationInFile,
+				projectId: testrun.projectId,
+				projectName: testrun.projectName,
+				outcome: testrun.outcome,
+				expectedStatus: testrun.expectedStatus,
+				traceViewerUrl: testrun.traceViewerUrl,
+				testPageUrl: new URL(linkToTest({ owner, repo }, test, branch), origin).toString(),
+				startedAt: testrun.startedAt
+			};
+		})
+	);
 }

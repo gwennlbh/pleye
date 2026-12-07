@@ -1,7 +1,7 @@
 import { command, query, requested } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { preview } from '#lib/server/readonly.js';
-import { getChecklistRunData } from '#lib/server/checklist.ts';
+import { getChecklistRunData, toChecklistTestruns } from '#lib/server/checklist.ts';
 import { parseDuration } from '#lib/durations.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as tables from '#lib/server/db/schema.ts';
@@ -212,12 +212,19 @@ export const markRunDone = command(
 );
 
 export const checklistForRun = query(
-	type({ repoId: 'number', githubRunId: 'number' }),
-	async ({ repoId, githubRunId }) => {
+	type({
+		repoId: 'number',
+		githubRunId: 'number',
+		origin: 'string',
+		owner: 'string',
+		repo: 'string',
+		branch: 'string'
+	}),
+	async ({ repoId, githubRunId, origin, owner, repo, branch }) => {
 		const data = await getChecklistRunData({ repoId, githubRunId });
 		if (!data) {
 			error(404, `Run with GitHub Run ID ${githubRunId} not found.`);
 		}
-		return data;
+		return toChecklistTestruns(data, { origin, owner, repo, branch });
 	}
 );
