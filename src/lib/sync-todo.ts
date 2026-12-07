@@ -11,5 +11,5 @@ export const SYNC_TODO_DEFAULT_BASE_URL = 'https://pleye-biodimedia-data-terra.a
 
 /** Rewrites a sync-todo script's baked-in default base URL to `baseUrl`. */
 export function withSyncTodoBaseUrl(script: string, baseUrl: string): string {
-	return script.split(SYNC_TODO_DEFAULT_BASE_URL).join(baseUrl);
+	return script.replaceAll(SYNC_TODO_DEFAULT_BASE_URL, baseUrl);
 }
