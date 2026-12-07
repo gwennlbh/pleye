@@ -18,7 +18,11 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
+	import Button from '#lib/Button.svelte';
+	import { buildChecklistMarkdown } from '#lib/checklist.js';
+	import { copyTextToClipboard } from '#lib/clipboard.js';
 	import {
+		checklistForRun,
 		expectedTestrunDuration,
 		markRunDone,
 		previewMode,
@@ -66,18 +70,25 @@
 
 	const opened = new SvelteSet<number>();
 
-	const markingDone = new SvelteSet<number>();
 	async function markDone(githubRunId: number) {
-		if (markingDone.has(githubRunId)) return;
-		markingDone.add(githubRunId);
+		await markRunDone({ repoId: repo.id, githubRunId }).updates(
+			runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' }),
+			runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
+		);
+	}
 
-		try {
-			await markRunDone({ repoId: repo.id, githubRunId }).updates(
-				runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' }),
-				runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
-			);
-		} finally {
-			markingDone.delete(githubRunId);
+	async function copyChecklist(githubRunId: number) {
+		const testruns = await checklistForRun({
+			...params,
+			repoId: repo.id,
+			githubRunId,
+			origin: window.location.origin
+		});
+
+		const markdown = buildChecklistMarkdown(testruns);
+
+		if (!(await copyTextToClipboard(markdown))) {
+			throw new Error('Failed to copy checklist to the clipboard.');
 		}
 	}
 
@@ -286,19 +297,31 @@
 								{commitAuthorName}
 							{/if}
 						</span>
-						{#if inProgress && !isPreview}
-							<button
-								class="mark-done"
-								disabled={markingDone.has(runId)}
-								title="Mark this run as done (use when pleye missed the webhook events)"
-								onclick={(e) => {
-									e.stopPropagation();
-									void markDone(runId);
-								}}
-							>
-								{markingDone.has(runId) ? '…' : 'mark done'}
-							</button>
-						{/if}
+						<span class="summary-buttons">
+							{#if inProgress && !isPreview}
+								<Button
+									onclick={(event) => {
+										event.stopPropagation();
+										return markDone(runId);
+									}}
+									title="Mark this run as done (use when pleye missed the webhook events)"
+								>
+									mark done
+								</Button>
+							{/if}
+							{#if openDetails || opened.has(runId)}
+								<Button
+									onclick={(event) => {
+										event.stopPropagation();
+										return copyChecklist(runId);
+									}}
+									success="copied!"
+									title="Copy a markdown list of tests to do (for this run)"
+								>
+									checklist
+								</Button>
+							{/if}
+						</span>
 					</summary>
 
 					<ul>
@@ -550,25 +573,10 @@
 		flex-wrap: wrap;
 	}
 
-	.mark-done {
-		font: inherit;
-		color: var(--subdued);
-		background: none;
-		border: 1px solid var(--subdued);
-		border-radius: 0.25em;
-		padding: 0.1em 0.5em;
-		cursor: pointer;
-		white-space: nowrap;
-
-		&:hover:not(:disabled) {
-			color: var(--accent);
-			border-color: var(--accent);
-		}
-
-		&:disabled {
-			opacity: 0.5;
-			cursor: default;
-		}
+	.summary-buttons {
+		display: flex;
+		align-items: center;
+		gap: 0.5em;
 	}
 
 	ul li {

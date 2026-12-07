@@ -3,7 +3,7 @@ import type { tests } from '#lib/server/db/schema.ts';
 
 export function linkToTest(
 	repoParams: { owner: string; repo: string },
-	test: typeof tests.$inferSelect,
+	test: Pick<typeof tests.$inferSelect, 'filePath' | 'path' | 'title'>,
 	branch: string | null = null
 ) {
 	const path = resolve('/[owner]/[repo]/[...test]', {
