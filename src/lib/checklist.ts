@@ -23,7 +23,8 @@ export interface ChecklistTestrun {
 	startedAt: Date | string;
 }
 
-interface MarkdownItem {
+/** One rendered row of the checklist, after collapsing/expanding across projects. */
+export interface ChecklistItem {
 	/** `true` if the test succeeded or flaked (checked), `false` if it failed */
 	checked: boolean;
 	/** Project name in parentheses; null when the outcome is the same across projects */
@@ -34,6 +35,14 @@ interface MarkdownItem {
 	title: string;
 	traceViewerUrl: string | null;
 	testPageUrl: string | null;
+}
+
+export interface ChecklistOptions {
+	/**
+	 * When true, only tests that still need to be done (failed, i.e. rendered with an
+	 * empty checkbox) are included; passed/flaky (checked) tests are omitted.
+	 */
+	onlyUnchecked?: boolean;
 }
 
 function escapeLinkText(text: string): string {
@@ -69,37 +78,37 @@ function basename(filePath: string): string {
 	return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
-function compareItems(a: MarkdownItem, b: MarkdownItem): number {
-	// Failed tests first, then by file location
+function compareItems(a: ChecklistItem, b: ChecklistItem): number {
+	// Failed tests first, then by file location. The trailing comparisons make this a
+	// *total* order, so the output order depends only on the data and never on the
+	// (unordered) order rows come back from the database: a test whose outcome differs
+	// across projects is listed once per project, and those rows must stay in a stable order.
 	if (a.checked !== b.checked) return a.checked ? 1 : -1;
 	if (a.filePath !== b.filePath) return a.filePath.localeCompare(b.filePath);
 	if (a.line !== b.line) return a.line - b.line;
 	if (a.column !== b.column) return a.column - b.column;
-	return a.title.localeCompare(b.title);
+	if (a.title !== b.title) return a.title.localeCompare(b.title);
+	// Same test, one row per project: project names are unique within a repo, so this is
+	// the final tiebreaker. Collapsed rows carry no project name.
+	if (a.projectName !== b.projectName) {
+		if (a.projectName === null) return 1;
+		if (b.projectName === null) return -1;
+		return a.projectName.localeCompare(b.projectName);
+	}
+	return 0;
 }
 
 /**
- * Builds the markdown checklist of tests to do for a run.
+ * Builds the list of checklist rows for a run, in their final (stable) order.
  *
- * Format (see GitHub issue #72):
- *
- * ```markdown
- * - [S] (project if relevant) [file location](file:// link to file location and line number, relative to repo root) [test name](link to playwright trace viewer)
- * ```
- *
- * - `S` is `" "` (unchecked) if the test failed, `"x"` if it succeeded or flaked
- * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
- *   across some projects of a test; when `S` is identical across projects the item is collapsed
- *   into a single list entry without the project name
- * - the file location link shows only the file's basename and line number as its text (the
- *   directory part of the path can be long), while the link itself points to the full
- *   repo-root-relative path and line/column
- * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
- *   reporter (e.g. `outer › inner › does the thing`)
- *
- * Tests that are skipped, or still in progress (no outcome yet), are omitted entirely.
+ * One row per test, collapsed into a single row when the outcome is the same across
+ * all of that test's projects; expanded to one row per project (each labelled with the
+ * project name) when outcomes diverge. Skipped and in-progress testruns are omitted.
  */
-export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
+export function buildChecklistItems(
+	testruns: ChecklistTestrun[],
+	{ onlyUnchecked = false }: ChecklistOptions = {}
+): ChecklistItem[] {
 	const finished = testruns.filter((tr) => !isSkipped(tr) && !isOngoing(tr));
 
 	// Collapse to one row per (test, project); prefer the latest testrun per project
@@ -111,7 +120,7 @@ export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
 		byTestAndProject.set(key, group);
 	}
 
-	const items: MarkdownItem[] = [];
+	const items: ChecklistItem[] = [];
 
 	for (const group of byTestAndProject.values()) {
 		const byProject = new Map<number, ChecklistTestrun>();
@@ -159,20 +168,177 @@ export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
 		}
 	}
 
-	items.sort(compareItems);
+	const visible = onlyUnchecked ? items.filter((item) => !item.checked) : items;
+	visible.sort(compareItems);
+	return visible;
+}
 
+function renderChecklistItem(item: ChecklistItem): string {
+	const checkbox = item.checked ? 'x' : ' ';
+	const project = item.projectName ? ` (${item.projectName})` : '';
+	const locationText = `${basename(item.filePath)}:${item.line}`;
+	const locationHref = `file://./${item.filePath}:${item.line}:${item.column}`;
+	const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
+	const link = item.traceViewerUrl ?? item.testPageUrl;
+	const name = link ? `[${escapeLinkText(item.title)}](<${link}>)` : escapeLinkText(item.title);
+	return `- [${checkbox}]${project} ${location} ${name}`;
+}
+
+/**
+ * Builds the markdown checklist of tests to do for a run.
+ *
+ * Format (see GitHub issue #72):
+ *
+ * ```markdown
+ * - [S] (project if relevant) [file location](file:// link to file location and line number, relative to repo root) [test name](link to playwright trace viewer)
+ * ```
+ *
+ * - `S` is `" "` (unchecked) if the test failed, `"x"` if it succeeded or flaked
+ * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
+ *   across some projects of a test; when `S` is identical across projects the item is collapsed
+ *   into a single list entry without the project name
+ * - the file location link shows only the file's basename and line number as its text (the
+ *   directory part of the path can be long), while the link itself points to the full
+ *   repo-root-relative path and line/column
+ * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
+ *   reporter (e.g. `outer › inner › does the thing`)
+ *
+ * Tests that are skipped, or still in progress (no outcome yet), are omitted entirely.
+ * With `onlyUnchecked`, only the tests that still need to be done (failed) are included.
+ */
+export function buildChecklistMarkdown(
+	testruns: ChecklistTestrun[],
+	options: ChecklistOptions = {}
+): string {
+	const items = buildChecklistItems(testruns, options);
 	if (items.length === 0) return '';
+	return items.map(renderChecklistItem).join('\n');
+}
 
-	return items
-		.map((item) => {
-			const checkbox = item.checked ? 'x' : ' ';
-			const project = item.projectName ? ` (${item.projectName})` : '';
-			const locationText = `${basename(item.filePath)}:${item.line}`;
-			const locationHref = `file://./${item.filePath}:${item.line}:${item.column}`;
-			const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
-			const link = item.traceViewerUrl ?? item.testPageUrl;
-			const name = link ? `[${escapeLinkText(item.title)}](<${link}>)` : escapeLinkText(item.title);
-			return `- [${checkbox}]${project} ${location} ${name}`;
+/* ---------------------------------------------------------------------------
+ * Re-syncing the checkboxes of an already-written checklist (API only)
+ * ------------------------------------------------------------------------ */
+
+/** Strips the markdown escapes `escapeLinkText` adds, so titles can be compared. */
+function unescapeLinkText(text: string): string {
+	return text.replace(/\\([\]\\[])/g, '$1');
+}
+
+/** Normalizes a title for matching: unescapes markdown, collapses whitespace, trims. */
+function normalizeTitle(text: string): string {
+	return unescapeLinkText(text).replace(/\s+/g, ' ').trim();
+}
+
+function buildTitleLookup(items: ChecklistItem[]): Map<string, ChecklistItem[]> {
+	const byTitle = new Map<string, ChecklistItem[]>();
+	for (const item of items) {
+		const key = normalizeTitle(item.title);
+		const list = byTitle.get(key) ?? [];
+		list.push(item);
+		byTitle.set(key, list);
+	}
+	return byTitle;
+}
+
+/**
+ * Pulls the test title out of the text that follows the checkbox (and optional project
+ * label). Handles the file location as a link or as plain `basename:line` text, and a
+ * title that is itself a markdown link.
+ */
+function extractTitle(rest: string): string | null {
+	let s = rest.replace(/^\s+/, '');
+	// A leading file-location link, e.g. [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>)
+	const locationLink = s.match(/^\[[^\]]*\]\([^)]*\)\s*/);
+	if (locationLink) {
+		s = s.slice(locationLink[0].length);
+	} else {
+		// A plain "basename:line" location token, e.g. example.spec.ts:10
+		const locationPlain = s.match(/^[^\s]+:\d+\s+/);
+		if (locationPlain) s = s.slice(locationPlain[0].length);
+	}
+	s = s.trim();
+	if (!s) return null;
+	// If what's left is a single markdown link, its text is the title
+	const link = s.match(/^\[([\s\S]*?)\]\([^)]*\)$/);
+	if (link) return link[1];
+	return s;
+}
+
+function findItemForLine(
+	byTitle: Map<string, ChecklistItem[]>,
+	items: ChecklistItem[],
+	title: string,
+	projectName: string | null
+): ChecklistItem | null {
+	const normalized = normalizeTitle(title);
+
+	let matches = byTitle.get(normalized);
+	if (!matches || matches.length === 0) {
+		// The line may carry trailing text (a manual note, say); fall back to the longest
+		// item title that is a prefix of what we extracted.
+		let longest = '';
+		for (const item of items) {
+			const itemTitle = normalizeTitle(item.title);
+			if (itemTitle.length > longest.length && normalized.startsWith(itemTitle)) {
+				longest = itemTitle;
+			}
+		}
+		if (longest) {
+			matches = items.filter((item) => normalizeTitle(item.title) === longest);
+		}
+	}
+
+	if (!matches || matches.length === 0) return null;
+	if (matches.length === 1) return matches[0];
+	// Same title on several projects: pick the row matching this line's project label
+	if (projectName !== null) {
+		const match = matches.find((item) => item.projectName === projectName);
+		if (match) return match;
+	}
+	return matches[0];
+}
+
+/**
+ * Rewrites only the checkbox state of the tests an existing checklist lists, syncing them
+ * with `items` (the current run's checklist rows). Everything else — line order, project
+ * labels, file-location and trace links, any extra text — is preserved byte-for-byte.
+ * Lines that aren't checklist items, or that don't match a current test, are left untouched.
+ *
+ * Tests are matched by their title (the `describe › … › title` shown in the checklist),
+ * disambiguated by project name when the same title appears more than once.
+ */
+export function applyCheckboxUpdates(body: string, items: ChecklistItem[]): string {
+	const byTitle = buildTitleLookup(items);
+	return body
+		.split('\n')
+		.map((line) => {
+			// Keep a trailing carriage return (CRLF bodies) exactly as it was
+			const carriageReturn = line.endsWith('\r') ? '\r' : '';
+			const content = carriageReturn ? line.slice(0, -1) : line;
+			const updated = updateChecklistLine(content, byTitle, items);
+			return updated + carriageReturn;
 		})
 		.join('\n');
+}
+
+function updateChecklistLine(
+	line: string,
+	byTitle: Map<string, ChecklistItem[]>,
+	items: ChecklistItem[]
+): string {
+	// Only checklist rows start with `- [..]`; anything else passes through untouched
+	const match = line.match(/^(\s*-\s*)\[([^\]]*)\](.*)$/);
+	if (!match) return line;
+	const prefix = match[1];
+	const rest = match[3];
+	// Optional leading "(project)" label
+	const projectMatch = rest.match(/^\s*\(([^)]*)\)\s*/);
+	const projectName = projectMatch ? projectMatch[1] : null;
+	const afterProject = projectMatch ? rest.slice(projectMatch[0].length) : rest;
+	const title = extractTitle(afterProject);
+	if (title === null) return line;
+	const item = findItemForLine(byTitle, items, title, projectName);
+	if (!item) return line;
+	// Replace only the checkbox; keep the rest of the line byte-for-byte
+	return `${prefix}[${item.checked ? 'x' : ' '}]${rest}`;
 }

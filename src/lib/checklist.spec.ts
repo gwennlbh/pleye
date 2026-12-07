@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildChecklistMarkdown, type ChecklistTestrun } from './checklist.js';
+import {
+	applyCheckboxUpdates,
+	buildChecklistItems,
+	buildChecklistMarkdown,
+	type ChecklistTestrun
+} from './checklist.js';
 
 function testrun(overrides: Partial<ChecklistTestrun> = {}): ChecklistTestrun {
 	return {
@@ -226,5 +231,166 @@ describe('buildChecklistMarkdown', () => {
 	it('returns an empty string when no testruns are done', () => {
 		expect(buildChecklistMarkdown([])).toBe('');
 		expect(buildChecklistMarkdown([testrun({ outcome: 'skipped' })])).toBe('');
+	});
+
+	it('orders per-project rows of the same test deterministically, whatever the input order', () => {
+		// Two projects fail, one passes: the two failing rows tie on checked/file/line/title,
+		// so they must fall back to the project-name tiebreaker rather than input order.
+		const chromium = testrun({ projectId: 1, projectName: 'Chromium', outcome: 'unexpected' });
+		const firefox = testrun({ projectId: 2, projectName: 'Firefox', outcome: 'unexpected' });
+		const webkit = testrun({ projectId: 3, projectName: 'WebKit', outcome: 'expected' });
+
+		const expected = [
+			'- [ ] (Chromium) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+			'- [ ] (Firefox) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+			'- [x] (WebKit) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+		].join('\n');
+
+		expect(buildChecklistMarkdown([chromium, firefox, webkit])).toBe(expected);
+		expect(buildChecklistMarkdown([webkit, firefox, chromium])).toBe(expected);
+		expect(buildChecklistMarkdown([firefox, webkit, chromium])).toBe(expected);
+	});
+});
+
+describe('buildChecklistItems onlyUnchecked', () => {
+	it('drops checked (passed/flaky) rows and keeps failed ones', () => {
+		const testruns = [
+			testrun({ testId: 1, title: 'fails', outcome: 'unexpected' }),
+			testrun({ testId: 2, title: 'passes', outcome: 'expected' }),
+			testrun({ testId: 3, title: 'flakes', outcome: 'flaky' })
+		];
+
+		const items = buildChecklistItems(testruns, { onlyUnchecked: true });
+
+		expect(items.map((item) => item.title)).toEqual(['describe something › fails']);
+		expect(items.every((item) => !item.checked)).toBe(true);
+	});
+
+	it('includes every row when the option is not set', () => {
+		const testruns = [
+			testrun({ testId: 1, title: 'fails', outcome: 'unexpected' }),
+			testrun({ testId: 2, title: 'passes', outcome: 'expected' })
+		];
+
+		expect(buildChecklistItems(testruns)).toHaveLength(2);
+		expect(buildChecklistMarkdown(testruns, { onlyUnchecked: false })).toBe(
+			buildChecklistMarkdown(testruns)
+		);
+	});
+
+	it('keeps only the failed project rows of a divergent test', () => {
+		const testruns = [
+			testrun({ projectId: 1, projectName: 'Chromium', outcome: 'unexpected' }),
+			testrun({ projectId: 2, projectName: 'Firefox', outcome: 'expected' })
+		];
+
+		const items = buildChecklistItems(testruns, { onlyUnchecked: true });
+
+		expect(items).toHaveLength(1);
+		expect(items[0].projectName).toBe('Chromium');
+	});
+});
+
+describe('applyCheckboxUpdates', () => {
+	const failing = testrun({
+		testId: 1,
+		title: 'renders the page',
+		outcome: 'unexpected',
+		testPageUrl: 'https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page'
+	});
+	const passing = testrun({
+		testId: 2,
+		title: 'does the thing',
+		outcome: 'expected',
+		testPageUrl: 'https://pleye.example.com/owner/repo/tests/example.spec.ts/does-the-thing'
+	});
+	const items = buildChecklistItems([failing, passing]);
+
+	it('syncs checkboxes to the current items, leaving the rest of each line untouched', () => {
+		// A stale checklist whose checkboxes are the wrong way round
+		const body = [
+			'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › does the thing'
+		].join('\n');
+
+		const updated = applyCheckboxUpdates(body, items);
+
+		expect(updated).toBe(
+			[
+				// 'renders the page' failed in the current run -> unchecked
+				'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+				// 'does the thing' passed -> checked
+				'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › does the thing'
+			].join('\n')
+		);
+	});
+
+	it('preserves manual annotations and order, updating only the checkbox character', () => {
+		const body = [
+			'# my checklist',
+			'',
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page  <- TODO fix',
+			'- [ ] [example.spec.ts:20](<file://./tests/example.spec.ts:20:3>) describe something › does the thing',
+			'- [ ] not a checklist line'
+		].join('\n');
+
+		const updated = applyCheckboxUpdates(body, items);
+
+		expect(updated).toBe(
+			[
+				'# my checklist',
+				'',
+				// still unchecked: this test failed in the current run
+				'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page  <- TODO fix',
+				// now checked: this test passed
+				'- [x] [example.spec.ts:20](<file://./tests/example.spec.ts:20:3>) describe something › does the thing',
+				// untouched: not a checklist item
+				'- [ ] not a checklist line'
+			].join('\n')
+		);
+	});
+
+	it('leaves tests that are not in the current run unchanged', () => {
+		const body =
+			'- [ ] [example.spec.ts:99](<file://./tests/example.spec.ts:99:3>) describe something › a test that no longer exists';
+
+		expect(applyCheckboxUpdates(body, items)).toBe(body);
+	});
+
+	it('matches per-project rows by their project label', () => {
+		const divergent = buildChecklistItems([
+			testrun({ projectId: 1, projectName: 'Chromium', outcome: 'unexpected' }),
+			testrun({ projectId: 2, projectName: 'Firefox', outcome: 'expected' })
+		]);
+		const body = [
+			'- [x] (Chromium) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+			'- [ ] (Firefox) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+		].join('\n');
+
+		const updated = applyCheckboxUpdates(body, divergent);
+
+		expect(updated).toBe(
+			[
+				'- [ ] (Chromium) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			].join('\n')
+		);
+	});
+
+	it('matches titles that contain escaped brackets', () => {
+		const tricky = buildChecklistItems([
+			testrun({ title: 'handles [edge] cases', outcome: 'expected' })
+		]);
+		const body =
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › handles \\[edge\\] cases';
+
+		expect(applyCheckboxUpdates(body, tricky)).toBe(
+			'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › handles \\[edge\\] cases'
+		);
+	});
+
+	it('round-trips a freshly built checklist without changes', () => {
+		const markdown = buildChecklistMarkdown([failing, passing]);
+		expect(applyCheckboxUpdates(markdown, items)).toBe(markdown);
 	});
 });
