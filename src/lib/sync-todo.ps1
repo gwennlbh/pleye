@@ -28,8 +28,9 @@ function Sync-PleyeTodo {
 	param(
 		[string] $BaseUrl  = 'https://pleye-biodimedia-data-terra.ai.meso.umontpellier.fr',
 
-		[string] $Owner    = 'gwennlbh',
-		[string] $Repo     = 'pleye',
+		# Owner and Repo default to the current repository's GitHub name, via gh
+		[string] $Owner    = '',
+		[string] $Repo     = '',
 		# Defaults to the branch currently checked out in this directory
 		[string] $Branch   = '',
 		[string] $Commit   = 'latest',
@@ -38,6 +39,20 @@ function Sync-PleyeTodo {
 		# Optional extra request headers, e.g. @{ Authorization = 'Bearer …' }
 		[hashtable] $Headers = @{}
 	)
+
+	if (-not $Owner -or -not $Repo) {
+		try {
+			$nameWithOwner = gh repo view --json nameWithOwner --jq .nameWithOwner 2>$null | Select-Object -First 1
+		} catch {
+			$nameWithOwner = ''
+		}
+		if (-not $nameWithOwner -or $nameWithOwner -notmatch '/') {
+			throw 'Could not determine the current repository (gh not found, or not in a GitHub repository?) - pass -Owner and -Repo explicitly.'
+		}
+		$nameWithOwner = $nameWithOwner -split '/', 2
+		if (-not $Owner) { $Owner = $nameWithOwner[0] }
+		if (-not $Repo) { $Repo = $nameWithOwner[1] }
+	}
 
 	if (-not $Branch) {
 		$Branch = git branch --show-current 2>$null | Select-Object -First 1

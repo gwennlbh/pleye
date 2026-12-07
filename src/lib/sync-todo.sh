@@ -17,16 +17,16 @@
 #
 # Options (all optional; defaults match sync-todo.ps1):
 #   --base-url URL    pleye instance    (default: the production deployment)
-#   --owner OWNER     repository owner  (default: gwennlbh)
-#   --repo REPO       repository name   (default: pleye)
+#   --owner OWNER     repository owner  (default: the current repo's owner, via gh)
+#   --repo REPO       repository name   (default: the current repo's name, via gh)
 #   --branch BRANCH   branch to track   (default: the branch checked out in this directory)
 #   --commit COMMIT   commit id, or "latest" finished run (default: latest)
 #   --todo-path PATH  checklist file    (default: ./TODO.md)
 
 sync_pleye_todo() {
 	local base_url='https://pleye-biodimedia-data-terra.ai.meso.umontpellier.fr'
-	local owner='gwennlbh'
-	local repo='pleye'
+	local owner=''
+	local repo=''
 	local branch=''
 	local commit='latest'
 	local todo_path='TODO.md'
@@ -44,6 +44,22 @@ sync_pleye_todo() {
 			*) echo "sync_pleye_todo: unknown option: $opt" >&2; return 2 ;;
 		esac
 	done
+
+	# Owner/repo default to the current repository's GitHub name, via gh
+	if [ -z "$owner" ] || [ -z "$repo" ]; then
+		local name_with_owner
+		name_with_owner="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)"
+		case "$name_with_owner" in
+			*/*)
+				[ -n "$owner" ] || owner="${name_with_owner%%/*}"
+				[ -n "$repo" ] || repo="${name_with_owner#*/}"
+				;;
+			*)
+				echo "sync_pleye_todo: could not determine the current repository (gh not found, or not in a GitHub repository?) - pass --owner and --repo explicitly." >&2
+				return 1
+				;;
+		esac
+	fi
 
 	if [ -z "$branch" ]; then
 		branch="$(git branch --show-current 2>/dev/null)"
