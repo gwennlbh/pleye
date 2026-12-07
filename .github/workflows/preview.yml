@@ -15,6 +15,8 @@ name: Preview deployments
 # Each preview registers a GitHub environment named pleye-preview-<number>
 # (declared on the job below), carrying the preview app's URL.
 #
+# Renovate PRs are skipped: no preview app, no environment.
+#
 # Required secrets:
 #   HYPERFLUID_SERVICE_ACCOUNT — service account used to authenticate hfctl
 
@@ -29,6 +31,8 @@ concurrency:
 jobs:
   preview:
     name: Preview pleye-preview-${{ github.event.pull_request.number }}
+    # Renovate PRs get no preview: no app, no environment.
+    if: ${{ !startsWith(github.head_ref, 'renovate/') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
