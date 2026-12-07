@@ -29,7 +29,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun()]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		);
 	});
 
@@ -37,7 +37,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ outcome: 'expected' })]);
 
 		expect(markdown).toBe(
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		);
 	});
 
@@ -45,7 +45,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ outcome: 'flaky' })]);
 
 		expect(markdown).toBe(
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		);
 	});
 
@@ -55,7 +55,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
 		);
 	});
 
@@ -67,7 +67,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
 		);
 	});
 
@@ -80,7 +80,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
 		);
 	});
 
@@ -90,7 +90,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) outer describe › inner describe › does the thing'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) outer describe › inner describe › does the thing'
 		);
 	});
 
@@ -98,7 +98,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ path: [] })]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) renders the page'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) renders the page'
 		);
 	});
 
@@ -108,7 +108,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe \\[with\\] brackets › test \\[with\\] brackets'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe \\[with\\] brackets › test \\[with\\] brackets'
 		);
 	});
 
@@ -125,7 +125,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › actually failed'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › actually failed'
 		);
 	});
 
@@ -136,7 +136,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › failed'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › failed'
 		);
 	});
 
@@ -147,7 +147,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		);
 	});
 
@@ -159,8 +159,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-				'- [x] (Firefox) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+				'- [ ] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 			].join('\n')
 		);
 	});
@@ -173,8 +173,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-				'- [x] (Firefox) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+				'- [ ] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 			].join('\n')
 		);
 	});
@@ -192,7 +192,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		);
 	});
 
@@ -200,7 +200,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ title: 'test [with] brackets' })]);
 
 		expect(markdown).toBe(
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › test \\[with\\] brackets'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › test \\[with\\] brackets'
 		);
 	});
 
@@ -222,8 +222,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] [a.spec.ts](<./tests/a.spec.ts>) describe something › failing \\[b\\]',
-				'- [x] [b.spec.ts](<./tests/b.spec.ts>) describe something › passing \\[a\\]'
+				'- [ ] [a.spec.ts:10](<./tests/a.spec.ts>) describe something › failing \\[b\\]',
+				'- [x] [b.spec.ts:10](<./tests/b.spec.ts>) describe something › passing \\[a\\]'
 			].join('\n')
 		);
 	});
@@ -241,9 +241,9 @@ describe('buildChecklistMarkdown', () => {
 		const webkit = testrun({ projectId: 3, projectName: 'WebKit', outcome: 'expected' });
 
 		const expected = [
-			'- [ ] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-			'- [ ] (Firefox) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-			'- [x] (WebKit) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [ ] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+			'- [ ] (Firefox) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+			'- [x] (WebKit) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		].join('\n');
 
 		expect(buildChecklistMarkdown([chromium, firefox, webkit])).toBe(expected);
@@ -309,8 +309,8 @@ describe('applyCheckboxUpdates', () => {
 	it('syncs checkboxes to the current items, leaving the rest of each line untouched', () => {
 		// A stale checklist whose checkboxes are the wrong way round
 		const body = [
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing'
 		].join('\n');
 
 		const updated = applyCheckboxUpdates(body, items);
@@ -318,9 +318,9 @@ describe('applyCheckboxUpdates', () => {
 		expect(updated).toBe(
 			[
 				// 'renders the page' failed in the current run -> unchecked
-				'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
 				// 'does the thing' passed -> checked
-				'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing'
+				'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing'
 			].join('\n')
 		);
 	});
@@ -329,8 +329,8 @@ describe('applyCheckboxUpdates', () => {
 		const body = [
 			'# my checklist',
 			'',
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page  <- TODO fix',
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing',
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page  <- TODO fix',
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing',
 			'- [ ] not a checklist line'
 		].join('\n');
 
@@ -341,9 +341,9 @@ describe('applyCheckboxUpdates', () => {
 				'# my checklist',
 				'',
 				// still unchecked: this test failed in the current run
-				'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page  <- TODO fix',
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page  <- TODO fix',
 				// now checked: this test passed
-				'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing',
+				'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing',
 				// untouched: not a checklist item
 				'- [ ] not a checklist line'
 			].join('\n')
@@ -354,25 +354,50 @@ describe('applyCheckboxUpdates', () => {
 		// The body already lists both current tests (so nothing is "missing"), plus a stale
 		// test that no longer exists; that stale line must be left exactly as it is.
 		const body = [
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing',
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › a test that no longer exists'
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing',
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › a test that no longer exists'
 		].join('\n');
 
 		expect(applyCheckboxUpdates(body, items)).toBe(body);
 	});
 
-	it('appends current unchecked tests that are missing from the body', () => {
-		// 'renders the page' is failing but absent from the body -> appended.
+	it('slots current unchecked tests that are missing from the body into the list', () => {
+		// 'renders the page' is failing but absent from the body -> slotted in before the
+		// passing row, since unchecked (failed) rows sort before checked ones.
 		const body =
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing';
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing';
 
 		const updated = applyCheckboxUpdates(body, items);
 
 		expect(updated).toBe(
 			[
-				'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › does the thing',
-				'- [ ] [example.spec.ts](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)',
+				'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing'
+			].join('\n')
+		);
+	});
+
+	it('slots a newly-failing test between existing rows, keeping the stable order', () => {
+		// 'b second' starts failing; it must land between 'a first' and 'c third' rather
+		// than being appended at the end.
+		const rows = buildChecklistItems([
+			testrun({ testId: 1, title: 'a first', outcome: 'unexpected' }),
+			testrun({ testId: 2, title: 'b second', outcome: 'unexpected' }),
+			testrun({ testId: 3, title: 'c third', outcome: 'unexpected' })
+		]);
+		const body = [
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › a first',
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › c third'
+		].join('\n');
+
+		const updated = applyCheckboxUpdates(body, rows);
+
+		expect(updated).toBe(
+			[
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › a first',
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › b second',
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › c third'
 			].join('\n')
 		);
 	});
@@ -384,14 +409,15 @@ describe('applyCheckboxUpdates', () => {
 			testrun({ projectId: 1, projectName: 'Chromium', outcome: 'unexpected' }),
 			testrun({ projectId: 2, projectName: 'Firefox', outcome: 'expected' })
 		]);
-		const body = '- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › an unrelated passing test';
+		const body = '- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › an unrelated passing test';
 
 		const updated = applyCheckboxUpdates(body, regressed);
 
-		// The failing Chromium row is added; the passing Firefox row is not.
+		// The failing Chromium row is added (the body has no current row to order it
+		// against, so it goes after the list); the passing Firefox row is not.
 		expect(updated.split('\n')).toEqual([
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › an unrelated passing test',
-			'- [ ] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › an unrelated passing test',
+			'- [ ] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		]);
 	});
 
@@ -401,16 +427,16 @@ describe('applyCheckboxUpdates', () => {
 			testrun({ projectId: 2, projectName: 'Firefox', outcome: 'expected' })
 		]);
 		const body = [
-			'- [x] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-			'- [ ] (Firefox) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+			'- [x] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+			'- [ ] (Firefox) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 		].join('\n');
 
 		const updated = applyCheckboxUpdates(body, divergent);
 
 		expect(updated).toBe(
 			[
-				'- [ ] (Chromium) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page',
-				'- [x] (Firefox) [example.spec.ts](<./tests/example.spec.ts>) describe something › renders the page'
+				'- [ ] (Chromium) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<./tests/example.spec.ts>) describe something › renders the page'
 			].join('\n')
 		);
 	});
@@ -420,10 +446,10 @@ describe('applyCheckboxUpdates', () => {
 			testrun({ title: 'handles [edge] cases', outcome: 'expected' })
 		]);
 		const body =
-			'- [ ] [example.spec.ts](<./tests/example.spec.ts>) describe something › handles \\[edge\\] cases';
+			'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › handles \\[edge\\] cases';
 
 		expect(applyCheckboxUpdates(body, tricky)).toBe(
-			'- [x] [example.spec.ts](<./tests/example.spec.ts>) describe something › handles \\[edge\\] cases'
+			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › handles \\[edge\\] cases'
 		);
 	});
 

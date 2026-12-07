@@ -176,7 +176,7 @@ export function buildChecklistItems(
 function renderChecklistItem(item: ChecklistItem): string {
 	const checkbox = item.checked ? 'x' : ' ';
 	const project = item.projectName ? ` (${item.projectName})` : '';
-	const locationText = basename(item.filePath);
+	const locationText = `${basename(item.filePath)}:${item.line}`;
 	const locationHref = `./${item.filePath}`;
 	const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
 	const link = item.traceViewerUrl ?? item.testPageUrl;
@@ -197,8 +197,9 @@ function renderChecklistItem(item: ChecklistItem): string {
  * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
  *   across some projects of a test; when `S` is identical across projects the item is collapsed
  *   into a single list entry without the project name
- * - the file location link shows the file's basename as its text (the directory part of the
- *   path can be long), while the link itself points to the repo-root-relative path
+ * - the file location link shows the file's basename and line number as its text (the
+ *   directory part of the path can be long), while the link itself points to the
+ *   repo-root-relative path (without line/column)
  * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
  *   reporter (e.g. `outer › inner › does the thing`)
  *
@@ -297,6 +298,12 @@ function findItemForLine(
 	return matches[0];
 }
 
+/** One line of the checklist body being re-synced, paired with the current row it matched. */
+interface ChecklistLine {
+	text: string;
+	item: ChecklistItem | null;
+}
+
 /**
  * Rewrites the checkbox state of the tests an existing checklist lists, syncing them with
  * `items` (the current run's checklist rows). Line order, project labels, file-location and
@@ -304,7 +311,8 @@ function findItemForLine(
  * items, or that don't match a current test, are left untouched.
  *
  * Tests that have started failing since the checklist was written (i.e. current unchecked
- * rows the body doesn't mention) are appended, so re-syncing keeps a to-do list complete.
+ * rows the body doesn't mention) are slotted into the list at their stable-order position,
+ * so re-syncing keeps a to-do list complete and sorted.
  *
  * Tests are matched by their title (the `describe › … › title` shown in the checklist),
  * disambiguated by project name when the same title appears more than once.
@@ -312,23 +320,47 @@ function findItemForLine(
 export function applyCheckboxUpdates(body: string, items: ChecklistItem[]): string {
 	const byTitle = buildTitleLookup(items);
 	const matched = new Set<ChecklistItem>();
-	const lines = body.split('\n').map((line) => {
+	const lines: ChecklistLine[] = body.split('\n').map((line) => {
 		// Keep a trailing carriage return (CRLF bodies) exactly as it was
 		const carriageReturn = line.endsWith('\r') ? '\r' : '';
 		const content = carriageReturn ? line.slice(0, -1) : line;
 		const { text, item } = updateChecklistLine(content, byTitle, items);
 		if (item) matched.add(item);
-		return text + carriageReturn;
+		return { text: text + carriageReturn, item };
 	});
 
-	// Append current unchecked rows the body doesn't mention (tests that started failing)
-	const missing = items.filter((item) => !item.checked && !matched.has(item));
-	if (missing.length > 0) {
-		missing.sort(compareItems);
-		for (const item of missing) lines.push(renderChecklistItem(item));
+	// Current unchecked rows the body doesn't mention (tests that started failing), in the
+	// checklist's stable order, so each can be slotted in where it belongs.
+	const missing = items
+		.filter((item) => !item.checked && !matched.has(item))
+		.sort(compareItems);
+
+	for (const missingItem of missing) {
+		const entry: ChecklistLine = { text: renderChecklistItem(missingItem), item: missingItem };
+		// Insert just before the first existing checklist row that sorts after it…
+		let insertAt = -1;
+		for (let i = 0; i < lines.length; i++) {
+			const existing = lines[i].item;
+			if (existing !== null && compareItems(missingItem, existing) < 0) {
+				insertAt = i;
+				break;
+			}
+		}
+		if (insertAt === -1) {
+			// …or, when it sorts last, right after the final checklist row (or at the very end).
+			let lastChecklist = -1;
+			for (let i = lines.length - 1; i >= 0; i--) {
+				if (lines[i].item !== null) {
+					lastChecklist = i;
+					break;
+				}
+			}
+			insertAt = lastChecklist === -1 ? lines.length : lastChecklist + 1;
+		}
+		lines.splice(insertAt, 0, entry);
 	}
 
-	return lines.join('\n');
+	return lines.map((l) => l.text).join('\n');
 }
 
 function updateChecklistLine(
