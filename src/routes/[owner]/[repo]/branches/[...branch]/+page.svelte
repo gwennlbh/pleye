@@ -99,7 +99,10 @@
 		</span>
 	</h2>
 
-	{@render list(ongoing, true, true)}
+	{@render list(ongoing, {
+		fillMissingShards: true,
+		openDetails: true
+	})}
 </section>
 
 <section>
@@ -179,8 +182,13 @@
 
 {#snippet list(
 	groupedRuns: typeof ongoing | typeof completed,
-	openDetails = false,
-	fillMissingShards = false
+	{
+		openDetails = false,
+		fillMissingShards = false
+	}: {
+		openDetails?: boolean;
+		fillMissingShards?: boolean;
+	} = {}
 )}
 	<ul>
 		{#each groupedRuns as [runId, runs] (runId)}
