@@ -126,6 +126,7 @@ jobs:
             echo "Updating existing preview app $APP to $IMAGE"
             hfctl apps update "$APP" \
               --image "$IMAGE" \
+              --tier large \
               --env-var "PREVIEW=true" \
               --env-var "DATABASE_URL=secret:${ENV}/dbaas/postgres/pleye-db/user/pleye_readonly/internal-database-url" \
               --env-var "MASTER_KEY=$MASTER_KEY" \
@@ -134,6 +135,7 @@ jobs:
             echo "Creating preview app $APP from $IMAGE"
             hfctl apps create --name "$APP" \
               --image "$IMAGE" \
+              --tier large \
               --port 3000 \
               --public \
               --env-var "PREVIEW=true" \
