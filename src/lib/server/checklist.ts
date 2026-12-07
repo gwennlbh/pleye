@@ -239,6 +239,25 @@ export async function getLatestChecklistRunData({
 }
 
 /**
+ * Resolves a test's pleye page URL. `linkToTest` delegates to SvelteKit's
+ * `resolve()`, which throws when a route parameter starts or ends with a
+ * slash — which happens for a test whose title (or file path) is empty, since
+ * the `test` param is `[filePath, ...describes, title].join('/')`. One such
+ * test shouldn't fail the whole checklist, so we degrade to `null` (the test
+ * name simply won't link to its pleye page) instead of letting it propagate.
+ */
+function testPageUrlFor(
+	test: { filePath: string; path: string[]; title: string },
+	{ origin, owner, repo, branch }: { origin: string; owner: string; repo: string; branch: string }
+): string | null {
+	try {
+		return new URL(linkToTest({ owner, repo }, test, branch), origin).toString();
+	} catch {
+		return null;
+	}
+}
+
+/**
  * Flattens a workflow run's data into the checklist testruns consumed by
  * `buildChecklistMarkdown`, resolving each test's pleye page URL from the
  * given origin, repository and branch. Shared by the branch page's copy
@@ -273,7 +292,7 @@ export function toChecklistTestruns(
 				outcome: testrun.outcome,
 				expectedStatus: testrun.expectedStatus,
 				traceViewerUrl: testrun.traceViewerUrl,
-				testPageUrl: new URL(linkToTest({ owner, repo }, test, branch), origin).toString(),
+				testPageUrl: testPageUrlFor(test, { origin, owner, repo, branch }),
 				startedAt: testrun.startedAt
 			};
 		})
