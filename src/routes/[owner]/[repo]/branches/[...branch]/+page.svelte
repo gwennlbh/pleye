@@ -18,7 +18,9 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
+	import { buildChecklistMarkdown, type ChecklistTestrun } from '#lib/checklist.js';
 	import {
+		checklistForRun,
 		expectedTestrunDuration,
 		markRunDone,
 		previewMode,
@@ -78,6 +80,78 @@
 			);
 		} finally {
 			markingDone.delete(githubRunId);
+		}
+	}
+
+	const copyingChecklist = new SvelteSet<number>();
+	const copiedChecklist = new SvelteSet<number>();
+
+	async function copyTextToClipboard(text: string): Promise<boolean> {
+		try {
+			await navigator.clipboard.writeText(text);
+			return true;
+		} catch {
+			try {
+				const textarea = document.createElement('textarea');
+				textarea.value = text;
+				textarea.style.position = 'fixed';
+				textarea.style.opacity = '0';
+				document.body.appendChild(textarea);
+				textarea.select();
+				const ok = document.execCommand('copy');
+				document.body.removeChild(textarea);
+				return ok;
+			} catch {
+				return false;
+			}
+		}
+	}
+
+	async function copyChecklist(githubRunId: number) {
+		if (copyingChecklist.has(githubRunId)) return;
+		copyingChecklist.add(githubRunId);
+
+		try {
+			const data = await checklistForRun({ repoId: repo.id, githubRunId });
+
+			const origin = window.location.origin;
+			const testruns: ChecklistTestrun[] = data.runs.flatMap((run) =>
+				run.testruns.map((tr) => {
+					const test = tr.test;
+
+					return {
+						testId: tr.testId,
+						title: test.title,
+						filePath: test.filePath,
+						path: test.path,
+						locationInFile: test.locationInFile,
+						projectId: tr.projectId,
+						projectName: tr.projectName,
+						outcome: tr.outcome,
+						expectedStatus: tr.expectedStatus,
+						traceViewerUrl: tr.traceViewerUrl,
+						testPageUrl: new URL(
+							linkToTest({ owner: params.owner, repo: params.repo }, test, params.branch),
+							origin
+						).toString(),
+						startedAt: tr.startedAt
+					};
+				})
+			);
+
+			const markdown = buildChecklistMarkdown(testruns);
+
+			if (!(await copyTextToClipboard(markdown))) {
+				console.error('Failed to copy checklist to the clipboard.');
+				return;
+			}
+
+			copiedChecklist.add(githubRunId);
+			setTimeout(() => copiedChecklist.delete(githubRunId), 1500);
+		} catch (err) {
+			console.error('Failed to build or copy the checklist.', err);
+		} finally {
+			copyingChecklist.delete(githubRunId);
 		}
 	}
 
@@ -286,19 +360,36 @@
 								{commitAuthorName}
 							{/if}
 						</span>
-						{#if inProgress && !isPreview}
+						<span class="summary-buttons">
+							{#if inProgress && !isPreview}
+								<button
+									class="mark-done"
+									disabled={markingDone.has(runId)}
+									title="Mark this run as done (use when pleye missed the webhook events)"
+									onclick={(e) => {
+										e.stopPropagation();
+										void markDone(runId);
+									}}
+								>
+									{markingDone.has(runId) ? '…' : 'mark done'}
+								</button>
+							{/if}
 							<button
-								class="mark-done"
-								disabled={markingDone.has(runId)}
-								title="Mark this run as done (use when pleye missed the webhook events)"
+								class="copy-checklist"
+								disabled={copyingChecklist.has(runId)}
+								title="Copy a markdown list of tests to do (for this run)"
 								onclick={(e) => {
 									e.stopPropagation();
-									void markDone(runId);
+									void copyChecklist(runId);
 								}}
 							>
-								{markingDone.has(runId) ? '…' : 'mark done'}
+								{copyingChecklist.has(runId)
+									? '…'
+									: copiedChecklist.has(runId)
+										? 'copied!'
+										: 'copy checklist'}
 							</button>
-						{/if}
+						</span>
 					</summary>
 
 					<ul>
@@ -550,7 +641,14 @@
 		flex-wrap: wrap;
 	}
 
-	.mark-done {
+	.summary-buttons {
+		display: flex;
+		align-items: center;
+		gap: 0.5em;
+	}
+
+	.mark-done,
+	.copy-checklist {
 		font: inherit;
 		color: var(--subdued);
 		background: none;
