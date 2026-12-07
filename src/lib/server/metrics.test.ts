@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { recordRequest, renderMetrics, sseConnectionClosed, sseConnectionOpened } from './metrics';
+import { recordRequest, renderMetrics } from './metrics';
 
 describe('prometheus metrics', () => {
-	it('exposes request volume, duration and SSE connections', async () => {
+	it('exposes request volume and duration', async () => {
 		recordRequest({ method: 'GET', route: '/', status: '200' }, 0.05);
-		sseConnectionOpened();
-		sseConnectionOpened();
-		sseConnectionClosed();
 
 		const output = await renderMetrics();
 
@@ -24,12 +21,28 @@ describe('prometheus metrics', () => {
 			'http_request_duration_seconds_count{method="GET",route="/",status="200"} 1'
 		);
 
-		// SSE gauge — two opened, one closed
-		expect(output).toContain('sse_connections_active 1');
-
 		// metric types are declared
 		expect(output).toContain('# TYPE http_requests_total counter');
 		expect(output).toContain('# TYPE http_request_duration_seconds histogram');
-		expect(output).toContain('# TYPE sse_connections_active gauge');
+	});
+
+	it('exposes Node process diagnostics', async () => {
+		const output = await renderMetrics();
+
+		// CPU burned by the process itself (user + system seconds)
+		expect(output).toContain('# TYPE process_cpu_seconds_total counter');
+		expect(output).toContain('process_cpu_seconds_total');
+
+		// event-loop saturation / GC pressure / heap
+		expect(output).toContain('nodejs_eventloop_lag_seconds');
+		expect(output).toContain('nodejs_gc_duration_seconds');
+		expect(output).toContain('nodejs_heap_size_used_bytes');
+
+		// leak detection: live timers, sockets and in-flight requests
+		expect(output).toContain('nodejs_active_handles');
+		expect(output).toContain('nodejs_active_requests');
+
+		// restart detection
+		expect(output).toContain('process_start_time_seconds');
 	});
 });

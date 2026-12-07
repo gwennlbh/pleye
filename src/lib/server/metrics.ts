@@ -1,22 +1,29 @@
 /**
- * Prometheus metrics for request volume/duration and active SSE connections.
+ * Prometheus metrics for request volume/duration and Node runtime diagnostics.
  *
- * Metrics are recorded by the server `handle` hook (request volume + duration,
- * including remote-function calls) and by the realtime SSE subscription
- * (active connection count), and are served at `GET /metrics` via
+ * Request metrics are recorded by the server `handle` hook (volume + duration,
+ * including remote-function calls) and served at `GET /metrics` via
  * {@link renderMetrics}.
+ *
+ * On top of the app metrics, prom-client's default collectors expose
+ * process-level diagnostics (CPU time, event-loop lag, GC, heap, active
+ * handles/requests), so we can tell what the process itself is doing when CPU
+ * climbs — including work that never reaches the `handle` hook (static assets
+ * are served by the adapter before SvelteKit sees them).
  *
  * A dedicated registry is used instead of prom-client's default one so the
  * metrics survive module reloads (dev HMR) without "already registered"
- * collisions, and so the exposition stays limited to what we actually track.
+ * collisions.
  */
 
-import { Counter, Gauge, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Histogram, Registry } from 'prom-client';
 
 /** A set of label key/value pairs attached to a metric sample. */
 export type Labels = Record<string, string>;
 
 const register = new Registry();
+
+collectDefaultMetrics({ register });
 
 const requestCounts = new Counter({
 	name: 'http_requests_total',
@@ -33,12 +40,6 @@ const requestDurations = new Histogram({
 	registers: [register]
 });
 
-const sseConnections = new Gauge({
-	name: 'sse_connections_active',
-	help: 'Current number of active realtime SSE connections.',
-	registers: [register]
-});
-
 /**
  * Record a single completed HTTP request: bump the volume counter and observe
  * the duration histogram. Called from the server `handle` hook for every
@@ -47,16 +48,6 @@ const sseConnections = new Gauge({
 export function recordRequest(labels: Labels, durationSeconds: number): void {
 	requestCounts.inc(labels);
 	requestDurations.observe(labels, durationSeconds);
-}
-
-/** A realtime SSE connection was opened. */
-export function sseConnectionOpened(): void {
-	sseConnections.inc();
-}
-
-/** A realtime SSE connection was closed. */
-export function sseConnectionClosed(): void {
-	sseConnections.dec();
 }
 
 /** Render every registered metric in the Prometheus text exposition format. */
