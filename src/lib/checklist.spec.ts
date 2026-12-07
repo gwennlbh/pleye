@@ -24,7 +24,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun()]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 		);
 	});
 
@@ -32,7 +32,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ outcome: 'expected' })]);
 
 		expect(markdown).toBe(
-			'- [x] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 		);
 	});
 
@@ -40,7 +40,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ outcome: 'flaky' })]);
 
 		expect(markdown).toBe(
-			'- [x] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 		);
 	});
 
@@ -50,7 +50,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
 		);
 	});
 
@@ -62,7 +62,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
 		);
 	});
 
@@ -75,7 +75,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) [describe something › renders the page](<https://pleye.example.com/traces/abc>)'
 		);
 	});
 
@@ -85,7 +85,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) outer describe › inner describe › does the thing'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) outer describe › inner describe › does the thing'
 		);
 	});
 
@@ -93,7 +93,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ path: [] })]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) renders the page'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) renders the page'
 		);
 	});
 
@@ -103,7 +103,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe \\[with\\] brackets › test \\[with\\] brackets'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe \\[with\\] brackets › test \\[with\\] brackets'
 		);
 	});
 
@@ -120,7 +120,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › actually failed'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › actually failed'
 		);
 	});
 
@@ -131,7 +131,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › failed'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › failed'
 		);
 	});
 
@@ -142,7 +142,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 		);
 	});
 
@@ -154,8 +154,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] (Chromium) [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
-				'- [x] (Firefox) [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+				'- [ ] (Chromium) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 			].join('\n')
 		);
 	});
@@ -168,8 +168,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] (Chromium) [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
-				'- [x] (Firefox) [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+				'- [ ] (Chromium) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page',
+				'- [x] (Firefox) [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 			].join('\n')
 		);
 	});
@@ -187,7 +187,7 @@ describe('buildChecklistMarkdown', () => {
 		]);
 
 		expect(markdown).toBe(
-			'- [x] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
+			'- [x] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › renders the page'
 		);
 	});
 
@@ -195,7 +195,7 @@ describe('buildChecklistMarkdown', () => {
 		const markdown = buildChecklistMarkdown([testrun({ title: 'test [with] brackets' })]);
 
 		expect(markdown).toBe(
-			'- [ ] [tests/example.spec.ts:10:3](<file://./tests/example.spec.ts:10:3>) describe something › test \\[with\\] brackets'
+			'- [ ] [example.spec.ts:10](<file://./tests/example.spec.ts:10:3>) describe something › test \\[with\\] brackets'
 		);
 	});
 
@@ -217,8 +217,8 @@ describe('buildChecklistMarkdown', () => {
 
 		expect(markdown).toBe(
 			[
-				'- [ ] [tests/a.spec.ts:10:3](<file://./tests/a.spec.ts:10:3>) describe something › failing \\[b\\]',
-				'- [x] [tests/b.spec.ts:10:3](<file://./tests/b.spec.ts:10:3>) describe something › passing \\[a\\]'
+				'- [ ] [a.spec.ts:10](<file://./tests/a.spec.ts:10:3>) describe something › failing \\[b\\]',
+				'- [x] [b.spec.ts:10](<file://./tests/b.spec.ts:10:3>) describe something › passing \\[a\\]'
 			].join('\n')
 		);
 	});

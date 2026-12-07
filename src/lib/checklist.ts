@@ -64,6 +64,11 @@ function fullTitle(testrun: ChecklistTestrun): string {
 	return [...testrun.path, testrun.title].join(' › ');
 }
 
+/** The file's basename; test file paths are repo-root-relative */
+function basename(filePath: string): string {
+	return filePath.split(/[\\/]/).pop() ?? filePath;
+}
+
 function compareItems(a: MarkdownItem, b: MarkdownItem): number {
 	// Failed tests first, then by file location
 	if (a.checked !== b.checked) return a.checked ? 1 : -1;
@@ -86,6 +91,9 @@ function compareItems(a: MarkdownItem, b: MarkdownItem): number {
  * - `(project if relevant)` is the project name in parentheses, shown only when `S` differs
  *   across some projects of a test; when `S` is identical across projects the item is collapsed
  *   into a single list entry without the project name
+ * - the file location link shows only the file's basename and line number as its text (the
+ *   directory part of the path can be long), while the link itself points to the full
+ *   repo-root-relative path and line/column
  * - the test name includes its `test.describe()`s, separated by ` › ` like Playwright's line
  *   reporter (e.g. `outer › inner › does the thing`)
  *
@@ -159,8 +167,8 @@ export function buildChecklistMarkdown(testruns: ChecklistTestrun[]): string {
 		.map((item) => {
 			const checkbox = item.checked ? 'x' : ' ';
 			const project = item.projectName ? ` (${item.projectName})` : '';
-			const locationText = `${item.filePath}:${item.line}:${item.column}`;
-			const locationHref = `file://./${locationText}`;
+			const locationText = `${basename(item.filePath)}:${item.line}`;
+			const locationHref = `file://./${item.filePath}:${item.line}:${item.column}`;
 			const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
 			const link = item.traceViewerUrl ?? item.testPageUrl;
 			const name = link ? `[${escapeLinkText(item.title)}](<${link}>)` : escapeLinkText(item.title);
