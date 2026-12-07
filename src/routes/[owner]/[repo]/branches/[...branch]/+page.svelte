@@ -19,6 +19,7 @@
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
 	import { buildChecklistMarkdown, type ChecklistTestrun } from '#lib/checklist.js';
+	import { copyTextToClipboard } from '#lib/clipboard.js';
 	import {
 		checklistForRun,
 		expectedTestrunDuration,
@@ -85,27 +86,6 @@
 
 	const copyingChecklist = new SvelteSet<number>();
 	const copiedChecklist = new SvelteSet<number>();
-
-	async function copyTextToClipboard(text: string): Promise<boolean> {
-		try {
-			await navigator.clipboard.writeText(text);
-			return true;
-		} catch {
-			try {
-				const textarea = document.createElement('textarea');
-				textarea.value = text;
-				textarea.style.position = 'fixed';
-				textarea.style.opacity = '0';
-				document.body.appendChild(textarea);
-				textarea.select();
-				const ok = document.execCommand('copy');
-				document.body.removeChild(textarea);
-				return ok;
-			} catch {
-				return false;
-			}
-		}
-	}
 
 	async function copyChecklist(githubRunId: number) {
 		if (copyingChecklist.has(githubRunId)) return;
@@ -375,7 +355,7 @@
 								</button>
 							{/if}
 							<button
-								class="copy-checklist"
+								class="checklist"
 								disabled={copyingChecklist.has(runId)}
 								title="Copy a markdown list of tests to do (for this run)"
 								onclick={(e) => {
@@ -387,7 +367,7 @@
 									? '…'
 									: copiedChecklist.has(runId)
 										? 'copied!'
-										: 'copy checklist'}
+										: 'checklist'}
 							</button>
 						</span>
 					</summary>
@@ -648,7 +628,7 @@
 	}
 
 	.mark-done,
-	.copy-checklist {
+	.checklist {
 		font: inherit;
 		color: var(--subdued);
 		background: none;
