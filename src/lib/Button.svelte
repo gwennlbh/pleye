@@ -61,6 +61,10 @@
 					succeeded = false;
 				}, successDuration);
 			}
+		} catch (error) {
+			// A failing handler shouldn't surface as an unhandled rejection; the
+			// button just drops back to its idle label (no success state).
+			console.error(error);
 		} finally {
 			running = false;
 		}
