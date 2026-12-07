@@ -22,7 +22,7 @@
         "@playwright/test": "^1.65.2",
         "@sveltejs/adapter-node": "^6.0.6",
         "@sveltejs/kit": "^3.0.0",
-        "@sveltejs/load-config": "^0.2.2",
+        "@sveltejs/load-config": "^0.2.3",
         "@sveltejs/vite-plugin-svelte": "^7.0.0",
         "@types/node": "^26.6.11",
         "drizzle-arktype": "^0.1.3",
