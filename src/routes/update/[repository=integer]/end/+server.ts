@@ -4,7 +4,6 @@ import { json } from '@sveltejs/kit';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findRepository, parsePayload } from '../common';
-import { push } from '#lib/server/realtime.js';
 import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = createInsertSchema(runs).pick(
@@ -31,8 +30,6 @@ export async function POST({ request, params }) {
 		})
 		.where(and(eq(runs.repositoryId, repository.id), eq(runs.githubJobId, data.githubJobId)))
 		.returning();
-
-	push('end', repository.githubId, run.githubJobId);
 
 	return json({ run });
 }
