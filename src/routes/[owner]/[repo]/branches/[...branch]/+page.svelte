@@ -309,16 +309,18 @@
 									mark done
 								</Button>
 							{/if}
-							<Button
-								onclick={(event) => {
-									event.stopPropagation();
-									return copyChecklist(runId);
-								}}
-								success="copied!"
-								title="Copy a markdown list of tests to do (for this run)"
-							>
-								checklist
-							</Button>
+							{#if openDetails || opened.has(runId)}
+								<Button
+									onclick={(event) => {
+										event.stopPropagation();
+										return copyChecklist(runId);
+									}}
+									success="copied!"
+									title="Copy a markdown list of tests to do (for this run)"
+								>
+									checklist
+								</Button>
+							{/if}
 						</span>
 					</summary>
 
