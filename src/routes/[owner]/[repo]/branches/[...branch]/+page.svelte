@@ -18,7 +18,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { linkToTest } from '../../[...test]/links.js';
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
-	import { expectedTestrunDuration, markRunDone, previewMode, runsOfBranch } from './data.remote.js';
+	import {
+		expectedTestrunDuration,
+		markRunDone,
+		previewMode,
+		runsOfBranch
+	} from './data.remote.js';
 	import { holdingKeys } from '../../../../+layout.svelte';
 	import { tick } from 'svelte';
 	import RelativeTime from '#lib/RelativeTime.svelte';
@@ -214,15 +219,16 @@
 			{@const trimmedShardNames = runsByJobName.map(([jobName]) => jobNameTrimmer(jobName).trim())}
 			{@const runsByJob =
 				fillMissingShards && trimmedShardNames.every((shard) => !Number.isNaN(Number(shard)))
-					? Array.from({ length: Math.max(...trimmedShardNames.map(Number)) + 1 })
+					? Array.from({ length: Math.max(...trimmedShardNames.map(Number)) })
 							.map((_, i) => i + 1)
 							.map((i) => {
-								const found = runsByJobName.find(([name]) => Number(name) === i);
+								const found = runsByJobName.find(([name]) => Number(jobNameTrimmer(name)) === i);
 								if (found) return found;
 								return [
-									i
-										.toString()
-										.padStart(Math.max(...trimmedShardNames.map((name) => name.length)), '0'),
+									String(i).padStart(
+										Math.max(...trimmedShardNames.map((name) => name.length)),
+										'0'
+									),
 									[
 										{
 											id: `${runId}-placeholder-${i}`,
@@ -236,22 +242,6 @@
 					: runsByJobName}
 
 			{@const outcome = aggregateRunResults(runsByJobName.map(([, attempts]) => attempts.at(-1)!))}
-
-			{#if commitSha.startsWith('01a')}
-				{@const fck = runsByJobName.flatMap(([, attempts]) =>
-					attempts
-						.at(-1)!
-						.testruns.filter(
-							(tr) =>
-								tr.outcome !== 'flaky' &&
-								tr.outcome !== 'expected' &&
-								tr.outcome !== 'skipped' &&
-								tr.expectedStatus !== 'skipped'
-						)
-						.map((tr) => `${attempts.at(-1)!.githubJobId} ${tr.outcome} ${tr.test.title}`)
-				)}
-				{@debug fck}
-			{/if}
 
 			<li
 				style:--job-name-length={Math.max(
@@ -344,7 +334,11 @@
 								{@const failures = dones.filter((tr) => tr.outcome === 'unexpected')}
 								{@const flakies = dones.filter((tr) => tr.outcome === 'flaky')}
 
-								<li class="testrun" class:has-progress-bar={run.status === 'in_progress'}>
+								<li
+									class="testrun"
+									data-run-id={run.id}
+									class:has-progress-bar={['in_progress', 'expecting'].includes(run.status)}
+								>
 									<span class="job-name subdued" class:is-rerun={hasReruns}>
 										{#if hasReruns && 'githubJobId' in run}
 											| <ExternalLink
@@ -453,10 +447,10 @@
 										<span class="failure"></span>
 										<span class="warning"></span>
 										<span class="success"></span>
-										<span class="progress"> ?/? </span>
+										<span class="progress">?/?</span>
 										<progress max="0" value="0"></progress>
 										<span class="step-progress"></span>
-										<span class="subdued">waiting...</span>
+										<span class="subdued">not there yet...</span>
 									{:else if run.result === 'interrupted'}
 										<StatusIcon outcome={null} />
 										<span class="subdued">interrupted</span>
