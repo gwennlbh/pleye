@@ -72,7 +72,7 @@
 	let trace = $state<ParsedTrace | null>(null);
 	let errorMessage = $state<string | null>(null);
 	let query = $state('');
-	let hiddenLevels = $state<string[]>([]);
+	let hiddenLevels = $state<string[]>(['debug']);
 	// Entry id -> context radius (hidden lines shown above/below the line)
 	let expanded = $state<Record<number, number>>({});
 
