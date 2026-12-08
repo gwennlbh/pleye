@@ -218,11 +218,7 @@
 														onclick={() => toggleTracePanel?.('console')}
 														disabled={!toggleTracePanel}
 													>
-														{#if tracePanelShown === 'console'}
-															Close
-														{:else}
-															Console logs
-														{/if}
+														Console logs
 													</button>
 													<button
 														class="as-link"
@@ -230,11 +226,7 @@
 														onclick={() => toggleTracePanel?.('attachments')}
 														disabled={!toggleTracePanel}
 													>
-														{#if tracePanelShown === 'attachments'}
-															Close
-														{:else}
-															Attachments
-														{/if}
+														Attachments
 													</button>
 												{/if}
 											{:else if errors.length > 0}
