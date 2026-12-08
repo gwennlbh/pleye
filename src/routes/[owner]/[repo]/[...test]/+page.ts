@@ -2,6 +2,8 @@ import { error } from '@sveltejs/kit';
 import { projectsOfRepo, repository } from '../data.remote.js';
 import { runsOfTest, testInRepo } from './data.remote.js';
 
+export const ssr = false;
+
 export async function load({ params, url }) {
 	const branch = url.searchParams.get('branch');
 	const repo = await repository(params);
