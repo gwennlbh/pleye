@@ -185,7 +185,7 @@ function renderChecklistItem(item: ChecklistItem): string {
 	const locationText = `${basename(item.filePath)}:${item.line}`;
 	const locationHref = `./${item.filePath}`;
 	const location = `[${escapeLinkText(locationText)}](<${locationHref}>)`;
-	const link = item.traceViewerUrl ?? item.testPageUrl;
+	const link = (item.traceViewerUrl ?? item.testPageUrl)?.replace(/%3F$/, '');
 	const name = link ? `[${escapeLinkText(item.title)}](<${link}>)` : escapeLinkText(item.title);
 	return `- [${checkbox}]${project} ${location} ${name}`;
 }
@@ -337,9 +337,7 @@ export function applyCheckboxUpdates(body: string, items: ChecklistItem[]): stri
 
 	// Current unchecked rows the body doesn't mention (tests that started failing), in the
 	// checklist's stable order, so each can be slotted in where it belongs.
-	const missing = items
-		.filter((item) => !item.checked && !matched.has(item))
-		.sort(compareItems);
+	const missing = items.filter((item) => !item.checked && !matched.has(item)).sort(compareItems);
 
 	for (const missingItem of missing) {
 		const entry: ChecklistLine = { text: renderChecklistItem(missingItem), item: missingItem };

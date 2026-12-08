@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { applyCheckboxUpdates, buildChecklistItems, buildChecklistMarkdown } from '#lib/checklist.ts';
-import { db } from '#lib/server/db/index.ts';
-import * as tables from '#lib/server/db/schema.ts';
-import { getLatestChecklistRunData, toChecklistTestruns } from '#lib/server/checklist.ts';
+import { applyCheckboxUpdates, buildChecklistItems, buildChecklistMarkdown } from '#lib/checklist.js';
+import { db } from '#lib/server/db/index.js';
+import * as tables from '#lib/server/db/schema.js';
+import { getLatestChecklistRunData, toChecklistTestruns } from '#lib/server/checklist.js';
 import { and, eq } from 'drizzle-orm';
 import type { ChecklistTestrun } from '#lib/checklist.js';
 
