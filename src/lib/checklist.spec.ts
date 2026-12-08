@@ -204,26 +204,52 @@ describe('buildChecklistMarkdown', () => {
 		);
 	});
 
-	it('sorts failed tests before passing ones', () => {
+	it('sorts by file location, not by pass/fail state', () => {
+		// The passing test's file sorts first, even though the failing test would come
+		// first in a failed-first ordering.
 		const markdown = buildChecklistMarkdown([
 			testrun({
 				testId: 1,
-				title: 'passing [a]',
-				filePath: 'tests/b.spec.ts',
-				outcome: 'expected'
+				title: 'zzz fails',
+				filePath: 'tests/a.spec.ts',
+				outcome: 'unexpected'
 			}),
 			testrun({
 				testId: 2,
-				title: 'failing [b]',
-				filePath: 'tests/a.spec.ts',
-				outcome: 'unexpected'
+				title: 'aaa passes',
+				filePath: 'tests/b.spec.ts',
+				outcome: 'expected'
 			})
 		]);
 
 		expect(markdown).toBe(
 			[
-				'- [ ] [a.spec.ts:10](<./tests/a.spec.ts>) describe something › failing \\[b\\]',
-				'- [x] [b.spec.ts:10](<./tests/b.spec.ts>) describe something › passing \\[a\\]'
+				'- [ ] [a.spec.ts:10](<./tests/a.spec.ts>) describe something › zzz fails',
+				'- [x] [b.spec.ts:10](<./tests/b.spec.ts>) describe something › aaa passes'
+			].join('\n')
+		);
+	});
+
+	it('keeps tests generated from the same call site next to each other, in title order', () => {
+		// Five `run N/5` tests from one describe, all at the same file and line: some
+		// fail, some pass, and they must still end up adjacent and sorted by title.
+		const numbers = [3, 1, 5, 2, 4];
+		const testruns = numbers.map((n) =>
+			testrun({
+				testId: n,
+				title: `run ${n}/5`,
+				filePath: 'tests/performance.spec.ts',
+				outcome: n === 2 || n === 5 ? 'unexpected' : 'expected'
+			})
+		);
+
+		expect(buildChecklistMarkdown(testruns)).toBe(
+			[
+				'- [x] [performance.spec.ts:10](<./tests/performance.spec.ts>) describe something › run 1/5',
+				'- [ ] [performance.spec.ts:10](<./tests/performance.spec.ts>) describe something › run 2/5',
+				'- [x] [performance.spec.ts:10](<./tests/performance.spec.ts>) describe something › run 3/5',
+				'- [x] [performance.spec.ts:10](<./tests/performance.spec.ts>) describe something › run 4/5',
+				'- [ ] [performance.spec.ts:10](<./tests/performance.spec.ts>) describe something › run 5/5'
 			].join('\n')
 		);
 	});
@@ -234,8 +260,9 @@ describe('buildChecklistMarkdown', () => {
 	});
 
 	it('orders per-project rows of the same test deterministically, whatever the input order', () => {
-		// Two projects fail, one passes: the two failing rows tie on checked/file/line/title,
-		// so they must fall back to the project-name tiebreaker rather than input order.
+		// Three projects, all at the same file/line/title: they tie on location and
+		// title, so they must fall back to the project-name tiebreaker rather than
+		// input order.
 		const chromium = testrun({ projectId: 1, projectName: 'Chromium', outcome: 'unexpected' });
 		const firefox = testrun({ projectId: 2, projectName: 'Firefox', outcome: 'unexpected' });
 		const webkit = testrun({ projectId: 3, projectName: 'WebKit', outcome: 'expected' });
@@ -363,8 +390,8 @@ describe('applyCheckboxUpdates', () => {
 	});
 
 	it('slots current unchecked tests that are missing from the body into the list', () => {
-		// 'renders the page' is failing but absent from the body -> slotted in before the
-		// passing row, since unchecked (failed) rows sort before checked ones.
+		// 'renders the page' is failing but absent from the body -> slotted in after the
+		// existing row, since its title sorts after 'does the thing'.
 		const body =
 			'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing';
 
@@ -372,8 +399,8 @@ describe('applyCheckboxUpdates', () => {
 
 		expect(updated).toBe(
 			[
-				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)',
-				'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing'
+				'- [x] [example.spec.ts:10](<./tests/example.spec.ts>) describe something › does the thing',
+				'- [ ] [example.spec.ts:10](<./tests/example.spec.ts>) [describe something › renders the page](<https://pleye.example.com/owner/repo/tests/example.spec.ts/renders-the-page>)'
 			].join('\n')
 		);
 	});
