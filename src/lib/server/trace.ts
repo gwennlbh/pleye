@@ -406,6 +406,15 @@ async function doParseTrace(zipUrl: string): Promise<ParsedTrace> {
 // Traces are immutable for a given URL, so cache the parse briefly.
 const parsedTraceCache = new Map<string, { promise: Promise<ParsedTrace>; expiresAt: number }>();
 const CACHE_TTL_MS = 30 * 60 * 1000;
+/**
+ * Upper bound on cached parses. Each entry pins its parsed console text —
+ * megabytes for noisy traces (the CLI output buffer alone allows 32MB per
+ * stream) — so the map must not grow with every distinct URL ever parsed:
+ * entries used to be replaced but never removed, pinning every parsed trace
+ * for the life of the process. Eviction is lazy (no timers): on a cache
+ * miss, expired entries are swept and least-recently-used ones trimmed.
+ */
+const MAX_CACHED_TRACES = 10;
 
 export function parseTrace(traceViewerUrl: string | URL): Promise<ParsedTrace> {
 	const zipUrl = traceZipUrl(traceViewerUrl);
@@ -415,15 +424,31 @@ export function parseTrace(traceViewerUrl: string | URL): Promise<ParsedTrace> {
 		);
 	}
 	const key = zipUrl.toString();
+	const now = Date.now();
 	const hit = parsedTraceCache.get(key);
-	if (hit && hit.expiresAt > Date.now()) {
+	if (hit && hit.expiresAt > now) {
 		return hit.promise;
 	}
+
+	for (const [cachedKey, entry] of parsedTraceCache) {
+		if (entry.expiresAt <= now) parsedTraceCache.delete(cachedKey);
+	}
+
 	const promise = doParseTrace(key).catch((e) => {
 		parsedTraceCache.delete(key);
 		throw e;
 	});
-	parsedTraceCache.set(key, { promise, expiresAt: Date.now() + CACHE_TTL_MS });
+	// delete-then-set moves a re-parsed key to the back, so the trim below
+	// evicts least-recently-used rather than first-inserted entries.
+	parsedTraceCache.delete(key);
+	parsedTraceCache.set(key, { promise, expiresAt: now + CACHE_TTL_MS });
+
+	while (parsedTraceCache.size > MAX_CACHED_TRACES) {
+		const oldest = parsedTraceCache.keys().next();
+		if (oldest.done) break;
+		parsedTraceCache.delete(oldest.value);
+	}
+
 	return promise;
 }
 
