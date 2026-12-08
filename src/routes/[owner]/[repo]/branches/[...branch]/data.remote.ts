@@ -5,11 +5,21 @@ import { getChecklistRunData, toChecklistTestruns } from '#lib/server/checklist.
 import { parseDuration } from '#lib/durations.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as tables from '#lib/server/db/schema.ts';
-import { uniqueById } from '#lib/utils.ts';
 import { type } from 'arktype';
 import { compareDesc as compareDatesDesc } from 'date-fns';
 import { createSelectSchema } from 'drizzle-arktype';
 import { and, avg, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+
+/**
+ * Maximum number of runs (newest first) fetched per branch-page refresh.
+ *
+ * The join below multiplies out to one row per (run, testrun), and the page
+ * re-runs this query every few seconds per open tab — so an unbounded version
+ * let a busy branch allocate tens of thousands of rows (and then process them
+ * quadratically) every few seconds, grinding the server's heap and CPU the
+ * way the test page did before #60 bounded it.
+ */
+const MAX_RUNS = 100;
 
 export const runsOfBranch = query(
 	type({
@@ -32,41 +42,37 @@ export const runsOfBranch = query(
 				)
 			);
 
+		// Newest-first run ids for this branch, bounded at the SQL level: the
+		// heavy join below only fetches testruns/tests for these runs.
+		const recentRunIds = db
+			.select({ id: tables.runs.id })
+			.from(tables.runs)
+			.innerJoin(tables.branches, eq(tables.branches.id, tables.runs.branchId))
+			.where(
+				and(eq(tables.runs.repositoryId, params.repoId), eq(tables.branches.name, params.branch))
+			)
+			.orderBy(desc(tables.runs.startedAt))
+			.limit(MAX_RUNS);
+
 		const rows = await db
 			.select()
 			.from(tables.runs)
-			.leftJoin(tables.testruns, eq(tables.testruns.runId, tables.runs.id))
-			.leftJoin(tables.tests, eq(tables.tests.id, tables.testruns.testId))
-			.leftJoin(tables.branches, eq(tables.branches.id, tables.runs.branchId))
-			// .leftJoin(tables.results, eq(tables.results.testrunId, tables.testruns.id))
-			.where(
-				and(
-					eq(tables.runs.repositoryId, params.repoId),
-					eq(tables.branches.name, params.branch),
-					// TODO find a way to keep runs that are part of the same workflow run but have statuses
-					// other than the requested one, as long as at least one run matches the status.
-					// eq(tables.runs.status, params.status),
-					// Maybe we should group by in SQL land
-					isNotNull(tables.runs.id),
-					isNotNull(tables.testruns.id),
-					isNotNull(tables.tests.id)
-				)
-			);
+			.innerJoin(tables.testruns, eq(tables.testruns.runId, tables.runs.id))
+			.innerJoin(tables.tests, eq(tables.tests.id, tables.testruns.testId))
+			.where(inArray(tables.runs.id, recentRunIds));
 
-		const richRuns = uniqueById(
-			rows.map((row) => ({
-				...row.runs,
-				testruns: uniqueById(
-					rows
-						.filter((r) => r.runs.id === row.runs.id)
-						.map((r) => ({
-							...r.testruns!,
-							test: r.tests!,
-							interrupted: interruptedResults.some((ir) => ir.testrunId === r.testruns!.id)
-						}))
-				)
+		// Group the rows by run in a single pass — the previous version filtered
+		// the whole result set once per run (quadratic in the row count), and
+		// checked the interrupted list with a .some() per testrun.
+		const interruptedIds = new Set(interruptedResults.map((ir) => ir.testrunId));
+		const richRuns = [...Map.groupBy(rows, (row) => row.runs.id)].map(([, runRows]) => ({
+			...runRows[0].runs,
+			testruns: runRows.map((row) => ({
+				...row.testruns,
+				test: row.tests,
+				interrupted: interruptedIds.has(row.testruns.id)
 			}))
-		);
+		}));
 
 		const byWorkflow = Map.groupBy(richRuns, (run) => run.githubRunId);
 
