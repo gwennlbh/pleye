@@ -79,11 +79,14 @@ function basename(filePath: string): string {
 }
 
 function compareItems(a: ChecklistItem, b: ChecklistItem): number {
-	// Failed tests first, then by file location. The trailing comparisons make this a
-	// *total* order, so the output order depends only on the data and never on the
+	// By file location, then title: tests of the same file stay together in source order,
+	// and tests generated from the same call site (say, a loop of `run 1/5` … `run 5/5`)
+	// end up next to each other in title order — whatever their checkbox state. (Sorting
+	// failed-first would tear such groups apart: the failing runs would jump to the top
+	// of the list, away from their passing siblings.) The trailing comparisons make this
+	// a *total* order, so the output order depends only on the data and never on the
 	// (unordered) order rows come back from the database: a test whose outcome differs
 	// across projects is listed once per project, and those rows must stay in a stable order.
-	if (a.checked !== b.checked) return a.checked ? 1 : -1;
 	if (a.filePath !== b.filePath) return a.filePath.localeCompare(b.filePath);
 	if (a.line !== b.line) return a.line - b.line;
 	if (a.column !== b.column) return a.column - b.column;
@@ -99,7 +102,10 @@ function compareItems(a: ChecklistItem, b: ChecklistItem): number {
 }
 
 /**
- * Builds the list of checklist rows for a run, in their final (stable) order.
+ * Builds the list of checklist rows for a run, in their final (stable) order:
+ * by file path, then line, then column, then title — the order the tests appear
+ * in the source — so that tests generated from the same call site stay next to
+ * each other. Checkbox state is not part of the order.
  *
  * One row per test, collapsed into a single row when the outcome is the same across
  * all of that test's projects; expanded to one row per project (each labelled with the
