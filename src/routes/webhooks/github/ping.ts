@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.ts';
 import { repositories } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { eq } from 'drizzle-orm';
 
@@ -49,12 +49,12 @@ export async function onPing(payload: unknown, requiredEvents: string[]) {
 			.set(values)
 			.where(eq(repositories.id, existing.id))
 			.returning()
-			.then(([repository]) => json(repository));
+			.then(([repository]) => Response.json(repository));
 	}
 
 	return await db
 		.insert(repositories)
 		.values(values)
 		.returning()
-		.then(([repository]) => json(repository));
+		.then(([repository]) => Response.json(repository));
 }

@@ -4,7 +4,6 @@ import { createInsertSchema } from 'drizzle-arktype';
 import { findTestRun, parsePayload, TestIdentifier } from '../common';
 import { db } from '#lib/server/db/index.ts';
 import { and, eq } from 'drizzle-orm';
-import { json } from '@sveltejs/kit';
 import { readonlyRefused } from '#lib/server/readonly.js';
 
 const Outcome = createInsertSchema(testruns).get('outcome').extract('string');
@@ -63,5 +62,5 @@ export async function POST({ params, request }) {
 		.where(eq(testruns.id, testrun.id))
 		.returning();
 
-	return json({ testrun, result });
+	return Response.json({ testrun, result });
 }

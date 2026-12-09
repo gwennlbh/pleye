@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.ts';
 import { branches, repositories } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { and, eq } from 'drizzle-orm';
 
@@ -24,7 +24,7 @@ export async function onCreate(payload: unknown) {
 	const data = CreateEvent.assert(payload);
 
 	if (data.ref_type !== 'branch') {
-		return json({ ok: 'ignored' });
+		return Response.json({ ok: 'ignored' });
 	}
 
 	const existing = await db.query.branches.findFirst({
@@ -47,5 +47,5 @@ export async function onCreate(payload: unknown) {
 		});
 	}
 
-	return json({ ok: 'created' });
+	return Response.json({ ok: 'created' });
 }

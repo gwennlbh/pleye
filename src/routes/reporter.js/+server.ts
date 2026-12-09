@@ -1,5 +1,4 @@
 import reporterScript from '#lib/reporter?raw';
-import { text } from '@sveltejs/kit';
 
 export async function GET({ url }) {
 	const script = [
@@ -16,7 +15,7 @@ export async function GET({ url }) {
 		reporterScript
 	].join('\n');
 
-	return text(script, {
+	return new Response(script, {
 		headers: {
 			'Content-Type': 'application/javascript'
 		}

@@ -1,5 +1,3 @@
-import { text } from '@sveltejs/kit';
-
 export async function GET() {
-	return text(process.env.VERSION || '(none)');
+	return new Response(process.env.VERSION || '(none)');
 }

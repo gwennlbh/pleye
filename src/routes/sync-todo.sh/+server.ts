@@ -1,4 +1,3 @@
-import { text } from '@sveltejs/kit';
 import script from '#lib/sync-todo.sh?raw';
 import { withSyncTodoBaseUrl } from '#lib/sync-todo.js';
 
@@ -7,7 +6,7 @@ import { withSyncTodoBaseUrl } from '#lib/sync-todo.js';
  * pleye URL set to this instance's origin.
  */
 export function GET({ url }) {
-	return text(withSyncTodoBaseUrl(script, url.origin), {
+	return new Response(withSyncTodoBaseUrl(script, url.origin), {
 		headers: {
 			'Content-Type': 'text/plain; charset=utf-8'
 		}
