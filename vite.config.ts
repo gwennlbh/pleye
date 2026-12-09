@@ -25,6 +25,10 @@ export default defineConfig({
 				test: {
 					name: 'server',
 					environment: 'node',
+					// The server tests shell out to the Playwright CLI, several
+					// times over; vitest's 5s default is not enough on a busy
+					// machine.
+					testTimeout: 30_000,
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
