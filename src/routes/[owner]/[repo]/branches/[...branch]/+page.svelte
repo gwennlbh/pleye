@@ -113,6 +113,7 @@
 
 		<RunsList
 			groupedRuns={latest}
+			openDetails
 			{opened}
 			{repo}
 			{params}
