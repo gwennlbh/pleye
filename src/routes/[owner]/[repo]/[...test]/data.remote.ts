@@ -132,7 +132,7 @@ export const traceOfResult = query(type({ resultId: 'number' }), async ({ result
 	// Trace content is derived from the stored trace viewer URL, so we don't let
 	// clients pick any arbitrary URL to fetch.
 	if (!result.traceViewerUrl) {
-		return { console: [], attachments: [] };
+		return { console: [], attachments: [], requests: [] };
 	}
 
 	return parseTrace(result.traceViewerUrl);
