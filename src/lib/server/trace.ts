@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -38,9 +38,24 @@ export interface TraceAttachment {
 	action: string;
 }
 
+export interface TraceHttpRequest {
+	/** 1-based ordinal, as printed by `npx playwright trace requests` */
+	ordinal: number;
+	method: string;
+	/** HTTP status; `null` when the request never got a response (the CLI prints `ERR`) */
+	status: number | null;
+	/** Full request URL, or the short name the CLI printed when it is unknown */
+	path: string;
+	/** Response media type, e.g. `application/json`; `null` when it wasn't recorded */
+	mimeType: string | null;
+	/** Duration as printed by the CLI, e.g. `88ms` or `1.0s` */
+	duration: string;
+}
+
 export interface ParsedTrace {
 	console: TraceConsoleEntry[];
 	attachments: TraceAttachment[];
+	requests: TraceHttpRequest[];
 }
 
 /**
@@ -375,9 +390,230 @@ export function parseAttachmentsOutput(stdout: string): TraceAttachment[] {
 	return attachments;
 }
 
+/** Route notes the CLI can print in the last column of `trace requests`. */
+const ROUTE_STATUSES = new Set(['aborted', 'continued', 'fulfilled', 'api']);
+
+/**
+ * One row of `npx playwright trace requests`, before it is enriched with the
+ * trace's own network entries.
+ */
+export interface TraceRequestRow {
+	ordinal: number;
+	method: string;
+	status: number | null;
+	/** The CLI's short name: the URL's last path segment plus its query string */
+	name: string;
+	duration: string;
+}
+
+/**
+ * Parses the plain-text output of `npx playwright trace requests`.
+ *
+ * Rows look like:
+ *
+ * ```
+ *      # Start     Method   Status   Name              Duration     Size Route
+ *  ──── ───────── ──────── ──────── ─────────────── ────────── ──────── ────────
+ *    1. 0:01.000  GET      404      users?page=2          88ms      500
+ * ```
+ *
+ * i.e. a 1-based ordinal, the start time on the trace clock, the method, the
+ * status (`ERR` when the request never got a response), the URL's last path
+ * segment plus its query string, the duration, the size and an optional route
+ * note. The trailing columns are split off from the right, because the name
+ * may contain spaces and the route note is empty — and so trimmed away — for
+ * most requests. Malformed lines are skipped.
+ */
+export function parseRequestsOutput(stdout: string): TraceRequestRow[] {
+	const rows: TraceRequestRow[] = [];
+	for (const raw of stdout.split('\n')) {
+		const line = raw.trim();
+		if (!line) continue;
+		if (line === 'No network requests') continue;
+		if (line.startsWith('#') || line.startsWith('─')) continue;
+
+		const match = /^(\d+)\.\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
+		if (!match) continue;
+
+		const [, ordinal, , method, status, rest] = match;
+
+		const tokens = rest.split(/\s+/).filter(Boolean);
+		// The route note is the only optional trailing column.
+		if (tokens.length >= 3 && ROUTE_STATUSES.has(tokens.at(-1)!)) tokens.pop();
+		const size = tokens.pop() ?? '';
+		const duration = tokens.pop() ?? '';
+		const name = tokens.join(' ');
+
+		if (!name || !size || !duration) continue;
+
+		rows.push({
+			ordinal: Number(ordinal),
+			method,
+			status: /^\d+$/.test(status) ? Number(status) : null,
+			name,
+			duration
+		});
+	}
+	return rows;
+}
+
+/**
+ * A network entry of an extracted trace, in the order `trace requests` numbers
+ * them.
+ */
+export interface TraceResource {
+	monotonicTime: number | null;
+	url: string;
+	method: string;
+	status: number;
+	mimeType: string | null;
+}
+
+/** Where `playwright trace open` extracts the zip to, relative to its cwd. */
+const EXTRACTED_TRACE_DIR = path.join('.playwright-cli', 'trace');
+
+/** Lists `dir` recursively, the way the trace CLI's own loader walks it. */
+async function entryNames(dir: string, prefix = ''): Promise<string[]> {
+	const names: string[] = [];
+	for (const entry of await readdir(dir, { withFileTypes: true })) {
+		const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+		if (entry.isDirectory()) {
+			names.push(...(await entryNames(path.join(dir, entry.name), name)));
+		} else {
+			names.push(name);
+		}
+	}
+	return names;
+}
+
+/**
+ * Reads the network entries of one `<name>.trace` / `<name>.network` pair.
+ *
+ * Every entry is one JSON object per line; the ones describing a request are
+ * `resource-snapshot` events. Lines we can't make sense of are skipped.
+ */
+function parseNetworkEntries(text: string): TraceResource[] {
+	const resources: TraceResource[] = [];
+
+	for (const raw of text.split('\n')) {
+		// Most lines describe DOM snapshots, which are big and useless here —
+		// skip them before paying for JSON.parse.
+		if (!raw.includes('resource-snapshot')) continue;
+
+		let event: unknown;
+		try {
+			event = JSON.parse(raw);
+		} catch {
+			continue;
+		}
+
+		const { type, snapshot } = (event ?? {}) as { type?: unknown; snapshot?: unknown };
+		if (type !== 'resource-snapshot' || typeof snapshot !== 'object' || !snapshot) continue;
+
+		const entry = snapshot as {
+			_monotonicTime?: unknown;
+			request?: { url?: unknown; method?: unknown };
+			response?: { status?: unknown; content?: { mimeType?: unknown } };
+		};
+
+		resources.push({
+			monotonicTime: typeof entry._monotonicTime === 'number' ? entry._monotonicTime : null,
+			url: typeof entry.request?.url === 'string' ? entry.request.url : '',
+			method: typeof entry.request?.method === 'string' ? entry.request.method : '',
+			status: typeof entry.response?.status === 'number' ? entry.response.status : 0,
+			mimeType:
+				typeof entry.response?.content?.mimeType === 'string'
+					? entry.response.content.mimeType
+					: null
+		});
+	}
+
+	return resources;
+}
+
+/**
+ * Reads the network entries out of the trace `playwright trace open` extracted
+ * into `dir`.
+ *
+ * `trace requests` prints the rows we list, but not the full URL nor the
+ * response's media type — both of which the UI wants, and both of which the
+ * CLI only exposes one request at a time (`trace request <id>`). Shelling out
+ * per row costs about half a second each and doesn't parallelize well, so we
+ * read the extracted files instead.
+ *
+ * Returns an empty list when the directory is missing or unreadable: the CLI's
+ * own rows are enough to list requests, they're just missing their enrichment.
+ */
+export async function readTraceResources(dir: string): Promise<TraceResource[]> {
+	let entries: string[];
+	try {
+		entries = await entryNames(dir);
+	} catch (e) {
+		console.warn(`[trace] could not read the extracted trace at ${dir}: ${String(e)}`);
+		return [];
+	}
+
+	// The CLI loads every `<name>.trace` together with its `<name>.network`
+	// counterpart, one context at a time.
+	const resources: TraceResource[] = [];
+	for (const entry of entries) {
+		if (!entry.endsWith('.trace')) continue;
+		const prefix = entry.slice(0, -'.trace'.length);
+
+		for (const suffix of ['.trace', '.network']) {
+			let text: string;
+			try {
+				text = await readFile(path.join(dir, prefix + suffix), 'utf8');
+			} catch {
+				continue;
+			}
+			resources.push(...parseNetworkEntries(text));
+		}
+	}
+
+	// Rows are numbered by position in this list, sorted by the monotonic
+	// clock — not by the order the entries appear in the files.
+	resources.sort((a, b) =>
+		a.monotonicTime !== null && b.monotonicTime !== null ? a.monotonicTime - b.monotonicTime : 0
+	);
+
+	return resources;
+}
+
+/**
+ * Merges the CLI's rows with the trace's own network entries, so that each
+ * request also carries its full URL and media type.
+ *
+ * The entries are matched positionally, by the CLI's ordinal. A row whose
+ * entry doesn't look like the same request is left unenriched: showing
+ * another request's URL would be worse than showing none.
+ */
+export function buildTraceRequests(
+	rows: TraceRequestRow[],
+	resources: TraceResource[]
+): TraceHttpRequest[] {
+	return rows.map((row) => {
+		const resource = resources[row.ordinal - 1];
+		const isSameRequest =
+			!!resource &&
+			resource.method.toLowerCase() === row.method.toLowerCase() &&
+			(row.status === null ? resource.status <= 0 : resource.status === row.status);
+
+		return {
+			ordinal: row.ordinal,
+			method: row.method,
+			status: row.status,
+			path: isSameRequest && resource.url ? resource.url : row.name,
+			mimeType: isSameRequest ? resource.mimeType : null,
+			duration: row.duration
+		};
+	});
+}
+
 /**
  * Downloads and extracts the trace zip, then runs the Playwright trace CLI
- * against it, returning the parsed console entries and attachments.
+ * against it, returning the parsed console entries, attachments and network
+ * requests.
  */
 async function doParseTrace(zipUrl: string): Promise<ParsedTrace> {
 	const data = await downloadZip(zipUrl);
@@ -389,14 +625,20 @@ async function doParseTrace(zipUrl: string): Promise<ParsedTrace> {
 		// Isolate each parse in its own temp cwd so the CLI's global
 		// `.playwright-cli/trace` state never clobbers another parse.
 		await runCli(dir, 'open', zipPath);
-		const [consoleOut, attachmentsOut] = await Promise.all([
+		const [consoleOut, attachmentsOut, requestsOut] = await Promise.all([
 			runCli(dir, 'console'),
-			runCli(dir, 'attachments')
+			runCli(dir, 'attachments'),
+			runCli(dir, 'requests')
 		]);
+
+		// The extracted trace carries the full URLs and media types the CLI's
+		// `requests` output leaves out. Read it while the temp dir still exists.
+		const resources = await readTraceResources(path.join(dir, EXTRACTED_TRACE_DIR));
 
 		return {
 			console: parseConsoleOutput(consoleOut),
-			attachments: parseAttachmentsOutput(attachmentsOut)
+			attachments: parseAttachmentsOutput(attachmentsOut),
+			requests: buildTraceRequests(parseRequestsOutput(requestsOut), resources)
 		};
 	} finally {
 		await rm(dir, { recursive: true, force: true });

@@ -4,11 +4,14 @@ import type { AddressInfo } from 'node:net';
 import { rm } from 'node:fs/promises';
 
 import {
+	buildTraceRequests,
 	describeCliError,
 	extractAttachment,
 	parseAttachmentsOutput,
 	parseConsoleOutput,
-	parseTrace
+	parseRequestsOutput,
+	parseTrace,
+	readTraceResources
 } from './trace';
 
 // ---------------------------------------------------------------------------
@@ -97,18 +100,89 @@ function zip(entries: { name: string; data: Buffer }[]): Buffer {
 	return Buffer.concat([...chunks, centralBuf, eocd]);
 }
 
+/**
+ * Builds one `resource-snapshot` event — the network entry the trace stores
+ * per request, and the one `trace requests` lists a row for.
+ */
+function resourceSnapshot(entry: {
+	monotonicTime: number;
+	url: string;
+	method: string;
+	status: number;
+	mimeType: string;
+	duration: number;
+}) {
+	return JSON.stringify({
+		type: 'resource-snapshot',
+		snapshot: {
+			startedDateTime: new Date(1750000000000 + entry.monotonicTime).toISOString(),
+			time: entry.duration,
+			_monotonicTime: entry.monotonicTime,
+			request: { method: entry.method, url: entry.url, headers: [] },
+			response: {
+				status: entry.status,
+				statusText: 'OK',
+				headers: [],
+				content: { size: 10, mimeType: entry.mimeType },
+				bodySize: 10
+			},
+			cache: {},
+			timings: {}
+		}
+	});
+}
+
+// The requests are deliberately written out of order, and split across the two
+// files: the CLI numbers them by their monotonic time, not by the order they
+// appear in the trace.
 const TRACE_TRACE = `{"type":"context-options","version":8,"origin":"testRunner","browserName":"chromium","platform":"linux","playwrightVersion":"1.61.1","title":"demo test","wallTime":1750000000000,"monotonicTime":1000000,"sdkLanguage":"javascript","options":{"viewport":{"width":1280,"height":800},"isMobile":false,"deviceScaleFactor":1}}
 {"type":"console","time":1000500,"messageType":"log","text":"Hello world","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":42,"columnNumber":8},"pageId":"page1"}
 {"type":"console","time":1001000,"messageType":"error","text":"Something failed","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":88,"columnNumber":3},"pageId":"page1"}
 {"type":"stderr","text":"warning happened","timestamp":1001500}
 {"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","sha1":"d428e6004b0e102ba7b6d69549974bbd271f7be0"}]}
+${resourceSnapshot({
+	monotonicTime: 1003000,
+	url: 'http://localhost:3000/api/users?page=2',
+	method: 'GET',
+	status: 404,
+	mimeType: 'application/json',
+	duration: 88
+})}
+${resourceSnapshot({
+	monotonicTime: 1001000,
+	url: 'http://localhost:3000/',
+	method: 'GET',
+	status: 200,
+	mimeType: 'text/html',
+	duration: 45
+})}
 `;
 
 const ATTACHMENT_CONTENT = 'hello from the attachment';
 
+const TRACE_NETWORK = [
+	resourceSnapshot({
+		monotonicTime: 1002000,
+		url: 'http://localhost:3000/assets/app.js',
+		method: 'GET',
+		status: 200,
+		mimeType: 'application/javascript',
+		duration: 12
+	}),
+	resourceSnapshot({
+		monotonicTime: 1004000,
+		url: 'http://localhost:3000/api/upload',
+		method: 'POST',
+		status: 0,
+		mimeType: 'text/plain',
+		duration: 250
+	})
+].join('\n');
+
 function makeTraceZip(): Buffer {
 	return zip([
 		{ name: 'trace.trace', data: Buffer.from(TRACE_TRACE, 'utf8') },
+		{ name: 'trace.network', data: Buffer.from(TRACE_NETWORK, 'utf8') },
 		{
 			name: 'resources/d428e6004b0e102ba7b6d69549974bbd271f7be0',
 			data: Buffer.from(ATTACHMENT_CONTENT, 'utf8')
@@ -319,6 +393,92 @@ not a row
 	});
 });
 
+describe('parseRequestsOutput', () => {
+	const HEADER = `     # Start     Method   Status   Name                                            Duration     Size Route
+  ──── ───────── ──────── ──────── ───────────────────────────────────────────── ────────── ──────── ──────────
+`;
+
+	it('parses rows, including a failed one and a route note', () => {
+		const out = `${HEADER}    1. 0:01.000  GET      200      localhost:3000                                      45ms      500
+    2. 0:02.000  GET      404      users?page=2                                        88ms      500
+    3. 0:03.000  POST     ERR      upload                                               1.0s      500 aborted
+`;
+
+		expect(parseRequestsOutput(out)).toEqual([
+			{ ordinal: 1, method: 'GET', status: 200, name: 'localhost:3000', duration: '45ms' },
+			{ ordinal: 2, method: 'GET', status: 404, name: 'users?page=2', duration: '88ms' },
+			{ ordinal: 3, method: 'POST', status: null, name: 'upload', duration: '1.0s' }
+		]);
+	});
+
+	it('returns an empty list when there are no requests', () => {
+		expect(parseRequestsOutput('  No network requests\n')).toEqual([]);
+		expect(parseRequestsOutput('')).toEqual([]);
+	});
+
+	it('skips lines that do not match the expected shape', () => {
+		const out = `${HEADER}    1. 0:01.000  GET      200      localhost:3000                                      45ms      500
+garbage line
+    2. 0:02.000  GET      200                                                            12ms      500
+`;
+
+		const rows = parseRequestsOutput(out);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].ordinal).toBe(1);
+	});
+});
+
+describe('buildTraceRequests', () => {
+	const row = { ordinal: 1, method: 'GET', status: 404, name: 'users?page=2', duration: '88ms' };
+	const resource = {
+		monotonicTime: 1000,
+		url: 'http://localhost:3000/api/users?page=2',
+		method: 'GET',
+		status: 404,
+		mimeType: 'application/json'
+	};
+
+	it('enriches a row with the matching entry’s URL and media type', () => {
+		expect(buildTraceRequests([row], [resource])).toEqual([
+			{
+				ordinal: 1,
+				method: 'GET',
+				status: 404,
+				path: 'http://localhost:3000/api/users?page=2',
+				mimeType: 'application/json',
+				duration: '88ms'
+			}
+		]);
+	});
+
+	it('treats a request without a response as failed on both sides', () => {
+		const rows = [{ ...row, status: null }];
+		const resources = [{ ...resource, status: 0 }];
+		expect(buildTraceRequests(rows, resources)[0]).toMatchObject({
+			path: 'http://localhost:3000/api/users?page=2',
+			mimeType: 'application/json'
+		});
+	});
+
+	it('falls back to the CLI’s name when the entry is not the same request', () => {
+		const requests = buildTraceRequests([row], [{ ...resource, method: 'POST' }]);
+		expect(requests[0]).toMatchObject({ path: 'users?page=2', mimeType: null });
+	});
+
+	it('falls back to the CLI’s name when there is no entry at all', () => {
+		expect(buildTraceRequests([row], [])[0]).toMatchObject({
+			path: 'users?page=2',
+			mimeType: null
+		});
+	});
+});
+
+describe('readTraceResources', () => {
+	it('returns an empty list for a directory that is not there', async () => {
+		expect(await readTraceResources('/nonexistent/trace/dir')).toEqual([]);
+	});
+});
+
 describe('parseTrace (integration)', () => {
 	let server: Server | null = null;
 	let tmpDir: string | null = null;
@@ -371,6 +531,43 @@ describe('parseTrace (integration)', () => {
 			name: 'hello.txt',
 			contentType: 'text/plain'
 		});
+
+		// Numbered by monotonic time, across both trace files, and enriched
+		// with the full URL and media type the CLI's own output leaves out.
+		expect(parsed.requests).toEqual([
+			{
+				ordinal: 1,
+				method: 'GET',
+				status: 200,
+				path: 'http://localhost:3000/',
+				mimeType: 'text/html',
+				duration: '45ms'
+			},
+			{
+				ordinal: 2,
+				method: 'GET',
+				status: 200,
+				path: 'http://localhost:3000/assets/app.js',
+				mimeType: 'application/javascript',
+				duration: '12ms'
+			},
+			{
+				ordinal: 3,
+				method: 'GET',
+				status: 404,
+				path: 'http://localhost:3000/api/users?page=2',
+				mimeType: 'application/json',
+				duration: '88ms'
+			},
+			{
+				ordinal: 4,
+				method: 'POST',
+				status: null,
+				path: 'http://localhost:3000/api/upload',
+				mimeType: 'text/plain',
+				duration: '250ms'
+			}
+		]);
 	});
 
 	it('extracts a single attachment', async () => {
@@ -414,8 +611,9 @@ describe('parseTrace (integration)', () => {
 		expect(traceCliLogs.some((l) => l.includes('running: trace open'))).toBe(true);
 		expect(traceCliLogs.some((l) => l.includes('running: trace console'))).toBe(true);
 		expect(traceCliLogs.some((l) => l.includes('running: trace attachments'))).toBe(true);
+		expect(traceCliLogs.some((l) => l.includes('running: trace requests'))).toBe(true);
 		expect(traceCliLogs.some((l) => l.includes('stdout:') && l.includes('Hello world'))).toBe(true);
-		expect(traceCliLogs.filter((l) => l.includes('exited with code 0'))).toHaveLength(3);
+		expect(traceCliLogs.filter((l) => l.includes('exited with code 0'))).toHaveLength(4);
 	});
 
 	it('reports a failing CLI run with a description of the failure', async () => {

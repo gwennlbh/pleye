@@ -2,7 +2,7 @@
 	/**
 	 * Result of the trace-zip HEAD check, keyed by result id. Owned by the page
 	 * (memoized across testruns); the results component reads it to decide
-	 * whether to show the console/attachments buttons.
+	 * whether to show the console/attachments/requests buttons.
 	 */
 	export type TraceCheckStatus = Record<number, 'loading' | 'ok' | 'unavailable'>;
 </script>
@@ -13,7 +13,7 @@
 	import StatusIcon from '#lib/StatusIcon.svelte';
 	import { vscodeURL } from '#lib/filepaths.js';
 	import type { errors, results as resultsTable } from '#lib/server/db/schema.js';
-	import TracePanel from './TracePanel.svelte';
+	import TracePanel, { type TraceArea } from './TracePanel.svelte';
 
 	type ResultWithErrors = typeof resultsTable.$inferSelect & {
 		errors: (typeof errors.$inferSelect)[];
@@ -58,8 +58,8 @@
 {#if results.some((r) => r.errors.length > 0)}
 	<ul class="results">
 		{#each results.toSorted((a, b) => a.retry - b.retry) as { errors, traceViewerUrl, retry, id, status } (id)}
-			{let toggleTracePanel = $state<(area: 'console' | 'attachments') => void>()}
-			{let tracePanelShown = $state<'console' | 'attachments' | null>(null)}
+			{let toggleTracePanel = $state<(area: TraceArea) => void>()}
+			{let tracePanelShown = $state<TraceArea | null>(null)}
 			<li class="result" class:no-errors={errors.length === 0}>
 				<header>
 					<StatusIcon {status} />
@@ -84,6 +84,14 @@
 								disabled={!toggleTracePanel}
 							>
 								Attachments
+							</button>
+							<button
+								class="as-link"
+								class:subdued={tracePanelShown === 'requests'}
+								onclick={() => toggleTracePanel?.('requests')}
+								disabled={!toggleTracePanel}
+							>
+								HTTP Requests
 							</button>
 						{/if}
 					{:else if errors.length > 0}

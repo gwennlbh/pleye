@@ -1,7 +1,13 @@
+<script lang="ts" module>
+	/** The areas the trace panel can show, one at a time. */
+	export type TraceArea = 'console' | 'attachments' | 'requests';
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { traceOfResult } from './data.remote.js';
-	import type { ParsedTrace, TraceConsoleEntry } from '#lib/server/trace.js';
+	import type { ParsedTrace, TraceConsoleEntry, TraceHttpRequest } from '#lib/server/trace.js';
+	import FilterBar, { type FilterBarItem } from '#lib/components/FilterBar.svelte';
 	import Fuse from 'fuse.js';
 	import { on } from 'svelte/events';
 	import { Debounced } from 'runed';
@@ -10,12 +16,12 @@
 	interface Props {
 		resultId: number;
 		/** Bindable, readonly, area shown, null if closed */
-		open: 'console' | 'attachments' | null;
+		open: TraceArea | null;
 		/**
 		 * Bindable, use to toggle the panel. The panel assigns itself at mount
 		 * so the parent's buttons always reference the real implementation.
 		 */
-		toggle: undefined | ((area: 'console' | 'attachments') => void);
+		toggle: undefined | ((area: TraceArea) => void);
 	}
 
 	interface SearchHit {
@@ -27,6 +33,11 @@
 	type Row =
 		| { kind: 'hit'; entry: TraceConsoleEntry; hit: SearchHit }
 		| { kind: 'context'; entry: TraceConsoleEntry };
+
+	interface RequestHit {
+		request: TraceHttpRequest;
+		pathParts: Array<{ text: string; match: boolean }>;
+	}
 
 	// How many hidden lines (above and below) each click reveal's, in order.
 	const EXPAND_STEPS = [1, 4, 8, 12, 20];
@@ -44,7 +55,33 @@
 	// still appear as chips, below.
 	const KNOWN_LEVELS = ['error', 'warning', 'info', 'log', 'debug'];
 
+	/** The levels hidden out of the box, and what Reset goes back to. */
+	const DEFAULT_HIDDEN_LEVELS = ['debug'];
+
+	/** Chip colour per console level, as understood by {@link FilterBar}. */
+	const LEVEL_COLORS: Record<string, FilterBarItem['color']> = {
+		error: 'danger',
+		warning: 'warning',
+		info: 'muted',
+		log: 'muted',
+		debug: 'dimmed'
+	};
+
 	const levelClass = (level: string) => `level-${level.toLowerCase()}`;
+
+	/**
+	 * Toggles one chip of a filter group: clicking a chip while everything is
+	 * shown selects just it, and hiding the last one shows everything again.
+	 */
+	function toggleFilter(all: string[], hidden: string[], key: string): string[] {
+		if (all.every((k) => !hidden.includes(k))) {
+			return all.filter((k) => k !== key);
+		}
+
+		const next = hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key];
+
+		return all.every((k) => next.includes(k)) ? [] : next;
+	}
 
 	// Splits `text` into matched and unmatched parts, using fuse's match indices
 	// ([start, end], end inclusive).
@@ -72,7 +109,7 @@
 	let trace = $state<ParsedTrace | null>(null);
 	let errorMessage = $state<string | null>(null);
 	let query = $state('');
-	let hiddenLevels = $state<string[]>(['debug']);
+	let hiddenLevels = $state<string[]>([...DEFAULT_HIDDEN_LEVELS]);
 	// Entry id -> context radius (hidden lines shown above/below the line)
 	let expanded = $state<Record<number, number>>({});
 
@@ -83,7 +120,7 @@
 		})) ?? []
 	);
 
-	const levelList = $derived.by(() => {
+	const levelList = $derived.by((): FilterBarItem[] => {
 		const counts: Record<string, number> = {};
 		const seen: string[] = [];
 		for (const entry of consoleEntries) {
@@ -92,7 +129,12 @@
 		}
 		const known = KNOWN_LEVELS.filter((l) => l in counts);
 		const unknown = seen.filter((l) => !KNOWN_LEVELS.includes(l)).sort();
-		return [...known, ...unknown].map((level) => ({ level, count: counts[level] }));
+		return [...known, ...unknown].map((level) => ({
+			key: level,
+			label: level,
+			count: counts[level],
+			color: LEVEL_COLORS[level]
+		}));
 	});
 
 	const base = $derived(consoleEntries.filter((entry) => !hiddenLevels.includes(entry.level)));
@@ -142,6 +184,113 @@
 	const shownCount = $derived(hits.length);
 	const totalCount = $derived(consoleEntries.length);
 	const isFiltered = $derived(hiddenLevels.length > 0 || query.trim() !== '');
+
+	// --- HTTP requests -----------------------------------------------------
+
+	// Statuses we can filter on, in display order. `ERR` is what the CLI prints
+	// for a request that never got a response.
+	const STATUS_CLASSES = ['1xx', '2xx', '3xx', '4xx', '5xx', 'ERR'] as const;
+	type StatusClass = (typeof STATUS_CLASSES)[number];
+
+	/** The statuses the panel shows out of the box: everything that failed. */
+	const FAILED_STATUSES: StatusClass[] = ['4xx', '5xx', 'ERR'];
+
+	const nonFailedStatuses = (): string[] =>
+		STATUS_CLASSES.filter((s) => !FAILED_STATUSES.includes(s));
+
+	function statusClassOf(status: number | null): StatusClass {
+		if (status === null) return 'ERR';
+		if (status < 200) return '1xx';
+		if (status < 300) return '2xx';
+		if (status < 400) return '3xx';
+		if (status < 500) return '4xx';
+		return '5xx';
+	}
+
+	const statusColor: Record<StatusClass, FilterBarItem['color']> = {
+		'1xx': 'muted',
+		'2xx': 'success',
+		'3xx': 'muted',
+		'4xx': 'warning',
+		'5xx': 'danger',
+		ERR: 'danger'
+	};
+
+	let requestQuery = $state('');
+	let hiddenStatuses = $state<string[]>(nonFailedStatuses());
+	let hiddenTypes = $state<string[]>([]);
+
+	const requests = $derived(trace?.requests ?? []);
+
+	const statusList = $derived.by((): FilterBarItem[] => {
+		const counts: Record<string, number> = {};
+		for (const request of requests) {
+			const status = statusClassOf(request.status);
+			counts[status] = (counts[status] ?? 0) + 1;
+		}
+		return STATUS_CLASSES.filter((s) => s in counts).map((s) => ({
+			key: s,
+			label: s,
+			count: counts[s],
+			color: statusColor[s]
+		}));
+	});
+
+	const typeList = $derived.by((): FilterBarItem[] => {
+		const counts: Record<string, number> = {};
+		for (const request of requests) {
+			const type = request.mimeType ?? 'unknown';
+			counts[type] = (counts[type] ?? 0) + 1;
+		}
+		return Object.entries(counts)
+			.toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+			.map(([type, count]) => ({ key: type, label: type, count }));
+	});
+
+	const requestFuse = $derived(
+		new Fuse(requests, {
+			keys: ['path'],
+			threshold: 0.35,
+			includeMatches: true,
+			ignoreLocation: true,
+			shouldSort: false
+		})
+	);
+
+	const rq = new Debounced(() => requestQuery.trim(), 250);
+
+	const passesFilters = (request: TraceHttpRequest) =>
+		!hiddenStatuses.includes(statusClassOf(request.status)) &&
+		!hiddenTypes.includes(request.mimeType ?? 'unknown');
+
+	// Requests passing the status and media-type filters, searched with fuse.js.
+	// Trace order is kept (no score sorting), so matches highlight in place.
+	const requestHits = $derived.by((): RequestHit[] => {
+		const base = requests.filter(passesFilters);
+		if (!rq.current) {
+			return base.map((request) => ({
+				request,
+				pathParts: [{ text: request.path, match: false }]
+			}));
+		}
+
+		return requestFuse
+			.search(rq.current)
+			.filter(({ item }) => passesFilters(item))
+			.map(({ item, matches }) => {
+				const match = matches?.find((m) => m.key === 'path');
+				return {
+					request: item,
+					pathParts: splitHighlight(item.path, match?.indices)
+				};
+			});
+	});
+
+	const shownRequestCount = $derived(requestHits.length);
+	const totalRequestCount = $derived(requests.length);
+	const isRequestsFiltered = $derived(
+		hiddenStatuses.length > 0 || hiddenTypes.length > 0 || requestQuery.trim() !== ''
+	);
 
 	// The visible list: hits (filtered) interleaved with the hidden context
 	// lines revealed by expanding a hit. Each line is keyed by entry.id, so hit
@@ -245,29 +394,43 @@
 	}
 
 	function toggleLevel(level: string) {
-		// Select a single level when everything was shown
-		if (levelList.every(({ level }) => !hiddenLevels.includes(level))) {
-			hiddenLevels = levelList.map((l) => l.level).filter((l) => l !== level);
-			return;
-		}
+		hiddenLevels = toggleFilter(
+			levelList.map((item) => item.key),
+			hiddenLevels,
+			level
+		);
+	}
 
-		if (hiddenLevels.includes(level)) {
-			hiddenLevels = hiddenLevels.filter((l) => l !== level);
-		} else {
-			hiddenLevels = [...hiddenLevels, level];
-		}
+	function toggleStatus(status: string) {
+		hiddenStatuses = toggleFilter(
+			statusList.map((item) => item.key),
+			hiddenStatuses,
+			status
+		);
+	}
 
-		if (levelList.every(({ level }) => hiddenLevels.includes(level))) {
-			hiddenLevels = [];
-		}
+	function toggleType(type: string) {
+		hiddenTypes = toggleFilter(
+			typeList.map((item) => item.key),
+			hiddenTypes,
+			type
+		);
 	}
 
 	function resetFilters() {
-		hiddenLevels = [];
+		// Back to how the panel opened: debug logs hidden.
+		hiddenLevels = [...DEFAULT_HIDDEN_LEVELS];
 		query = '';
 	}
 
-	async function togglePanel(area: 'console' | 'attachments') {
+	function resetRequestFilters() {
+		// Back to how the panel opened: only failed requests.
+		hiddenStatuses = nonFailedStatuses();
+		hiddenTypes = [];
+		requestQuery = '';
+	}
+
+	async function togglePanel(area: TraceArea) {
 		if (open === area) {
 			open = null;
 			return;
@@ -324,50 +487,29 @@
 				{/await}
 			</p>
 		{:else if trace}
-			{#if trace.console.length === 0 && trace.attachments.length === 0}
-				<p class="subdued">No console messages or attachments in this trace.</p>
+			{#if trace.console.length === 0 && trace.attachments.length === 0 && trace.requests.length === 0}
+				<p class="subdued">No console messages, attachments or HTTP requests in this trace.</p>
 			{/if}
 
 			{#if open === 'console' && trace.console.length > 0}
 				<h4>Console messages <span class="count">({totalCount})</span></h4>
 
-				<div class="console-toolbar">
-					<div class="level-filters" role="group" aria-label="Filter by level">
-						{#each levelList as item (item.level)}
-							<button
-								type="button"
-								class="chip {levelClass(item.level)}"
-								class:chip-off={hiddenLevels.includes(item.level)}
-								aria-pressed={!hiddenLevels.includes(item.level)}
-								title={hiddenLevels.includes(item.level)
-									? `Show ${item.level} messages`
-									: `Hide ${item.level} messages`}
-								onclick={() => toggleLevel(item.level)}
-							>
-								<span class="chip-count">{item.count}</span>
-								{item.level}
-							</button>
-						{/each}
-					</div>
-
-					<search class="search-wrap">
-						<input
-							class="search-input"
-							type="text"
-							placeholder="Search console… (Ctrl+F)"
-							bind:value={query}
-							aria-label="Search console messages"
-							onblur={() => {
-								query = '';
-								q.updateImmediately();
-							}}
-						/>
-					</search>
-
-					{#if isFiltered}
-						<button type="button" class="reset-button" onclick={resetFilters}>Reset</button>
-					{/if}
-				</div>
+				<FilterBar
+					groups={[
+						{
+							label: 'Filter by level',
+							items: levelList,
+							hidden: hiddenLevels,
+							onToggle: toggleLevel
+						}
+					]}
+					bind:query
+					placeholder="Search console… (Ctrl+F)"
+					searchLabel="Search console messages"
+					filtered={isFiltered}
+					onreset={resetFilters}
+					onSearchClear={() => q.updateImmediately()}
+				/>
 
 				{#if hits.length === 0}
 					<p class="subdued">No console messages match the current filters.</p>
@@ -454,6 +596,58 @@
 					{/each}
 				</ul>
 			{/if}
+
+			{#if open === 'requests' && trace.requests.length > 0}
+				<h4>HTTP requests <span class="count">({totalRequestCount})</span></h4>
+
+				<FilterBar
+					groups={[
+						{
+							label: 'Filter by status',
+							items: statusList,
+							hidden: hiddenStatuses,
+							onToggle: toggleStatus
+						},
+						{
+							label: 'Filter by media type',
+							items: typeList,
+							hidden: hiddenTypes,
+							onToggle: toggleType
+						}
+					]}
+					bind:query={requestQuery}
+					placeholder="Search requests… (Ctrl+F)"
+					searchLabel="Search HTTP requests"
+					filtered={isRequestsFiltered}
+					onreset={resetRequestFilters}
+					onSearchClear={() => rq.updateImmediately()}
+				/>
+
+				{#if requestHits.length === 0}
+					<p class="subdued">No HTTP requests match the current filters.</p>
+				{:else}
+					{#if isRequestsFiltered}
+						<p class="subdued count-line">
+							Showing {shownRequestCount} of {totalRequestCount}
+						</p>
+					{/if}
+					<ul class="requests-list">
+						{#each requestHits as { request, pathParts } (request.ordinal)}
+							<li class="request-row status-{statusClassOf(request.status).toLowerCase()}">
+								<span class="status">{request.status ?? 'ERR'}</span>
+								<span class="method">{request.method}</span>
+								<span class="type">{request.mimeType ?? 'unknown'}</span>
+								<span class="path">
+									{#each pathParts as part, i (i)}{#if part.match}<mark>
+												{part.text}
+											</mark>{:else}{part.text}{/if}{/each}
+								</span>
+								<span class="duration">{request.duration}</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			{/if}
 		{/if}
 	{/if}
 </div>
@@ -476,111 +670,14 @@
 		font-weight: normal;
 	}
 
-	.console-toolbar {
-		display: flex;
-		align-items: center;
-		gap: 0.75em;
-		flex-wrap: wrap;
-		margin: 0.4em 0 0.2em;
-	}
-
-	.level-filters {
-		display: flex;
-		gap: 0.35em;
-		flex-wrap: wrap;
-	}
-
-	.chip {
-		padding: 0.1em 0.45em;
-		font-size: 0.8em;
-		font-family: inherit;
-		border: 1px solid var(--chip-color, #888);
-		background: transparent;
-		color: var(--chip-color, #888);
-		cursor: pointer;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35em;
-		transition: opacity 0.1s ease;
-	}
-
-	.chip-off {
-		--chip-color: #888;
-		border-color: #888;
-		color: #888;
-		opacity: 0.45;
-		text-decoration: line-through;
-	}
-
-	.chip.level-error {
-		--chip-color: #dc2626;
-	}
-
-	.chip.level-warning {
-		--chip-color: light-dark(rgb(202, 138, 4), #facc15);
-	}
-
-	.chip.level-info,
-	.chip.level-log {
-		--chip-color: var(--subdued);
-	}
-
-	.chip.level-debug {
-		--chip-color: #888;
-		opacity: 0.7;
-	}
-
-	.search-wrap {
-		display: flex;
-		align-items: center;
-		gap: 0.4em;
-		flex: 1;
-		min-width: 12em;
-	}
-
-	.search-input {
-		flex: 1;
-		padding: 0.2em 0.5em;
-		font-size: 0.85em;
-		font-family: inherit;
-		background: transparent;
-		border: 1px solid #888;
-		border-radius: 0.3em;
-		color: inherit;
-		outline: none;
-	}
-
-	.search-hint {
-		font-size: 0.75em;
-		padding: 0.1em 0.35em;
-		border-radius: 0.3em;
-		border: 1px solid #888;
-		opacity: 0.6;
-		white-space: nowrap;
-	}
-
-	.reset-button {
-		padding: 0.15em 0.5em;
-		font-size: 0.8em;
-		font-family: inherit;
-		border: 1px solid #888;
-		border-radius: 0.3em;
-		background: transparent;
-		color: inherit;
-		cursor: pointer;
-	}
-
-	.reset-button:hover {
-		background: rgba(128, 128, 128, 0.12);
-	}
-
 	.count-line {
 		margin: 0.2em 0;
 		font-size: 0.8em;
 	}
 
 	.console-list,
-	.attachments-list {
+	.attachments-list,
+	.requests-list {
 		margin: 0;
 		padding-left: 1.5em;
 		font-size: 0.85em;
@@ -680,7 +777,10 @@
 	.source,
 	.location,
 	.content-type,
-	.action {
+	.action,
+	.method,
+	.type,
+	.duration {
 		color: #888;
 		font-size: 0.85em;
 		white-space: nowrap;
@@ -689,6 +789,57 @@
 	.console-list .text {
 		flex: 1;
 		word-break: break-word;
+	}
+
+	.requests-list li {
+		display: flex;
+		gap: 0.6em;
+		align-items: baseline;
+	}
+
+	.status {
+		width: 4ch;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.status-5xx .status,
+	.status-err .status {
+		color: var(--failure);
+		font-weight: bold;
+	}
+
+	.status-4xx .status {
+		color: var(--warning);
+		font-weight: bold;
+	}
+
+	.status-2xx .status {
+		color: var(--success);
+	}
+
+	.status-1xx .status,
+	.status-3xx .status {
+		color: var(--subdued);
+	}
+
+	.method {
+		width: 6ch;
+	}
+
+	.type {
+		width: 22ch;
+		overflow: clip;
+		text-overflow: ellipsis;
+	}
+
+	.duration {
+		font-variant-numeric: tabular-nums;
+	}
+
+	.requests-list .path {
+		flex: 1;
+		word-break: break-all;
 	}
 
 	.attachments-list a {
