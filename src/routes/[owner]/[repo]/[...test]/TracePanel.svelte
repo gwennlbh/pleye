@@ -195,6 +195,12 @@
 	/** The statuses the panel shows out of the box: everything that failed. */
 	const FAILED_STATUSES: StatusClass[] = ['4xx', '5xx', 'ERR'];
 
+	/**
+	 * The media types the panel hides out of the box: the page's own styles and
+	 * scripts, which drown out everything worth looking at.
+	 */
+	const DEFAULT_HIDDEN_TYPES = ['text/css', 'text/javascript'];
+
 	const nonFailedStatuses = (): string[] =>
 		STATUS_CLASSES.filter((s) => !FAILED_STATUSES.includes(s));
 
@@ -218,7 +224,7 @@
 
 	let requestQuery = $state('');
 	let hiddenStatuses = $state<string[]>(nonFailedStatuses());
-	let hiddenTypes = $state<string[]>([]);
+	let hiddenTypes = $state<string[]>([...DEFAULT_HIDDEN_TYPES]);
 
 	const requests = $derived(trace?.requests ?? []);
 
@@ -424,9 +430,9 @@
 	}
 
 	function resetRequestFilters() {
-		// Back to how the panel opened: only failed requests.
+		// Back to how the panel opened: only failed requests, no styles or scripts.
 		hiddenStatuses = nonFailedStatuses();
-		hiddenTypes = [];
+		hiddenTypes = [...DEFAULT_HIDDEN_TYPES];
 		requestQuery = '';
 	}
 

@@ -9,6 +9,7 @@ import {
 	extractAttachment,
 	parseAttachmentsOutput,
 	parseConsoleOutput,
+	parseNetworkEntries,
 	parseRequestsOutput,
 	parseTrace,
 	readTraceResources
@@ -166,7 +167,8 @@ const TRACE_NETWORK = [
 		url: 'http://localhost:3000/assets/app.js',
 		method: 'GET',
 		status: 200,
-		mimeType: 'application/javascript',
+		// The recorded Content-Type carries its parameters; they're trimmed off.
+		mimeType: 'text/javascript; charset=utf-8',
 		duration: 12
 	}),
 	resourceSnapshot({
@@ -479,6 +481,62 @@ describe('readTraceResources', () => {
 	});
 });
 
+describe('parseNetworkEntries', () => {
+	it('reads the media type without its Content-Type parameters', () => {
+		const text = [
+			resourceSnapshot({
+				monotonicTime: 1000,
+				url: 'http://localhost:3000/',
+				method: 'GET',
+				status: 200,
+				mimeType: 'text/html; charset=utf-8',
+				duration: 45
+			}),
+			resourceSnapshot({
+				monotonicTime: 1001,
+				url: 'http://localhost:3000/a.css',
+				method: 'GET',
+				status: 200,
+				mimeType: 'text/css',
+				duration: 9
+			}),
+			// Not a request, and not even JSON: both are skipped.
+			'{"type":"console","text":"Hello world"}',
+			'nonsense'
+		].join('\n');
+
+		expect(parseNetworkEntries(text)).toEqual([
+			{
+				monotonicTime: 1000,
+				url: 'http://localhost:3000/',
+				method: 'GET',
+				status: 200,
+				mimeType: 'text/html'
+			},
+			{
+				monotonicTime: 1001,
+				url: 'http://localhost:3000/a.css',
+				method: 'GET',
+				status: 200,
+				mimeType: 'text/css'
+			}
+		]);
+	});
+
+	it('has no media type when the response recorded none', () => {
+		const text = JSON.stringify({
+			type: 'resource-snapshot',
+			snapshot: {
+				_monotonicTime: 1000,
+				request: { method: 'GET', url: 'http://localhost:3000/' },
+				response: { status: 204 }
+			}
+		});
+
+		expect(parseNetworkEntries(text)[0]).toMatchObject({ mimeType: null, status: 204 });
+	});
+});
+
 describe('parseTrace (integration)', () => {
 	let server: Server | null = null;
 	let tmpDir: string | null = null;
@@ -548,7 +606,7 @@ describe('parseTrace (integration)', () => {
 				method: 'GET',
 				status: 200,
 				path: 'http://localhost:3000/assets/app.js',
-				mimeType: 'application/javascript',
+				mimeType: 'text/javascript',
 				duration: '12ms'
 			},
 			{

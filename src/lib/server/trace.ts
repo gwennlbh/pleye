@@ -46,7 +46,10 @@ export interface TraceHttpRequest {
 	status: number | null;
 	/** Full request URL, or the short name the CLI printed when it is unknown */
 	path: string;
-	/** Response media type, e.g. `application/json`; `null` when it wasn't recorded */
+	/**
+	 * Response media type, e.g. `application/json`, without the `Content-Type`
+	 * parameters; `null` when it wasn't recorded
+	 */
 	mimeType: string | null;
 	/** Duration as printed by the CLI, e.g. `88ms` or `1.0s` */
 	duration: string;
@@ -492,7 +495,7 @@ async function entryNames(dir: string, prefix = ''): Promise<string[]> {
  * Every entry is one JSON object per line; the ones describing a request are
  * `resource-snapshot` events. Lines we can't make sense of are skipped.
  */
-function parseNetworkEntries(text: string): TraceResource[] {
+export function parseNetworkEntries(text: string): TraceResource[] {
 	const resources: TraceResource[] = [];
 
 	for (const raw of text.split('\n')) {
@@ -521,14 +524,22 @@ function parseNetworkEntries(text: string): TraceResource[] {
 			url: typeof entry.request?.url === 'string' ? entry.request.url : '',
 			method: typeof entry.request?.method === 'string' ? entry.request.method : '',
 			status: typeof entry.response?.status === 'number' ? entry.response.status : 0,
-			mimeType:
-				typeof entry.response?.content?.mimeType === 'string'
-					? entry.response.content.mimeType
-					: null
+			mimeType: mediaType(entry.response?.content?.mimeType)
 		});
 	}
 
 	return resources;
+}
+
+/**
+ * Strips the parameters off a media type: trace entries record the whole
+ * `Content-Type` header value, and its parameters — usually just
+ * `; charset=utf-8` — only make one media type look like several.
+ */
+function mediaType(value: unknown): string | null {
+	if (typeof value !== 'string') return null;
+	const [type] = value.split(';');
+	return type?.trim() || null;
 }
 
 /**
