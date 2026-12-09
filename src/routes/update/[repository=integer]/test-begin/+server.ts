@@ -4,7 +4,7 @@ import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findRepository, findRun, parsePayload } from '../common';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { escapeSlashes } from '#lib/utils.js';
 import { readonlyRefused } from '#lib/server/readonly.js';
 
@@ -118,5 +118,5 @@ export async function POST({ params, request }) {
 			.returning();
 	}
 
-	return json({ testrun, test, project, run, repository });
+	return Response.json({ testrun, test, project, run, repository });
 }

@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.ts';
 import { branches, repositories } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { and, eq } from 'drizzle-orm';
 
@@ -52,7 +52,7 @@ export async function onPullRequest(payload: unknown) {
 	const data = PullRequestEvent.assert(payload);
 
 	if (!actionsToListenTo.includes(data.action)) {
-		return json({ ok: 'ignored' });
+		return Response.json({ ok: 'ignored' });
 	}
 
 	const repository = await db.query.repositories.findFirst({
@@ -98,5 +98,5 @@ export async function onPullRequest(payload: unknown) {
 		[branch] = await db.update(branches).set(values).where(eq(branches.id, branch.id));
 	}
 
-	return json({ branch });
+	return Response.json({ branch });
 }

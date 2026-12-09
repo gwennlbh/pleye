@@ -1,7 +1,6 @@
 import { db } from '#lib/server/db/index.js';
 import { branches, projects, runs } from '#lib/server/db/schema.ts';
 import { type } from 'arktype';
-import { json } from '@sveltejs/kit';
 import { createInsertSchema } from 'drizzle-arktype';
 import { findRepository, parsePayload } from '../common.js';
 import { and, eq } from 'drizzle-orm';
@@ -68,5 +67,5 @@ export async function POST({ request, params }) {
 		})
 		.returning();
 
-	return json({ run });
+	return Response.json({ run });
 }

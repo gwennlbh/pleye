@@ -1,6 +1,5 @@
 import { db } from '#lib/server/db/index.ts';
 import { runs } from '#lib/server/db/schema.ts';
-import { json } from '@sveltejs/kit';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
 import { findRepository, parsePayload } from '../common';
@@ -31,5 +30,5 @@ export async function POST({ request, params }) {
 		.where(and(eq(runs.repositoryId, repository.id), eq(runs.githubJobId, data.githubJobId)))
 		.returning();
 
-	return json({ run });
+	return Response.json({ run });
 }

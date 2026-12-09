@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.ts';
 import { repositories } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { eq } from 'drizzle-orm';
 
@@ -25,7 +25,7 @@ export async function onRepository(payload: unknown) {
 
 	const data = RepositoryEvent.assert(payload);
 	if (!listenToActions.includes(data.action)) {
-		return json({ ok: 'ignored' });
+		return Response.json({ ok: 'ignored' });
 	}
 
 	const repository = await db.query.repositories.findFirst({
@@ -45,5 +45,5 @@ export async function onRepository(payload: unknown) {
 		})
 		.where(eq(repositories.id, repository.id));
 
-	return json({ ok: 'updated' });
+	return Response.json({ ok: 'updated' });
 }

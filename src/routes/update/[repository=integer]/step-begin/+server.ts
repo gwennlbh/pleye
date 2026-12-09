@@ -1,6 +1,5 @@
 import { db } from '#lib/server/db/index.ts';
 import { steps, tests } from '#lib/server/db/schema.ts';
-import { json } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { findTestRun, parsePayload, TestIdentifier } from '../common';
@@ -28,5 +27,5 @@ export async function POST({ request, params }) {
 		})
 		.returning();
 
-	return json({ step });
+	return Response.json({ step });
 }

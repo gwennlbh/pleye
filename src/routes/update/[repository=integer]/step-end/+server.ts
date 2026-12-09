@@ -1,7 +1,7 @@
 import { workflowJobURL } from '#lib/github.js';
 import { db } from '#lib/server/db/index.js';
 import { errors, repositories, runs, steps } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { createInsertSchema } from 'drizzle-arktype';
 import { and, eq } from 'drizzle-orm';
@@ -52,5 +52,5 @@ export async function POST({ request, params }) {
 		});
 	}
 
-	return json({ step });
+	return Response.json({ step });
 }

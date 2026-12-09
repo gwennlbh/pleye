@@ -1,6 +1,6 @@
 import { db } from '#lib/server/db/index.ts';
 import { repositories, runs } from '#lib/server/db/schema.ts';
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { type } from 'arktype';
 import { and, eq } from 'drizzle-orm';
 
@@ -46,7 +46,8 @@ export async function onWorkflowJob(payload: unknown) {
 	const data = WorkflowJobEvent.assert(payload);
 
 	// Also take queued events to create repository before the testing starts, if it is missing
-	if (data.action !== 'completed' && data.action !== 'queued') return json({ ok: 'ignored' });
+	if (data.action !== 'completed' && data.action !== 'queued')
+		return Response.json({ ok: 'ignored' });
 
 	// Get repository
 	let repository = await db.query.repositories.findFirst({
@@ -66,7 +67,7 @@ export async function onWorkflowJob(payload: unknown) {
 			.returning();
 	}
 
-	if (data.action !== 'completed') return json({ ok: 'ignored' });
+	if (data.action !== 'completed') return Response.json({ ok: 'ignored' });
 
 	if (!data.workflow_job.conclusion) {
 		error(400, 'Invalid workflow_job payload: missing conclusion');
@@ -110,5 +111,5 @@ export async function onWorkflowJob(payload: unknown) {
 		})
 		.where(eq(runs.id, run.id))
 		.returning()
-		.then(([run]) => json(run));
+		.then(([run]) => Response.json(run));
 }

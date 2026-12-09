@@ -3,7 +3,6 @@ import { errors } from '#lib/server/db/schema.ts';
 import { type } from 'arktype';
 import { findRun } from '../common';
 import { createInsertSchema } from 'drizzle-arktype';
-import { json } from '@sveltejs/kit';
 import { readonlyRefused } from '#lib/server/readonly.js';
 
 export const _Body = type({
@@ -28,5 +27,5 @@ export async function POST({ request, params }) {
 		})
 		.returning();
 
-	return json({ error });
+	return Response.json({ error });
 }
