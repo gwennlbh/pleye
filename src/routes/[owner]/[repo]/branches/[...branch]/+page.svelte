@@ -380,7 +380,7 @@
 												{jobNameTrimmer(run.githubJobName)}
 											</ExternalLink>]
 										{:else}
-											[{jobNameTrimmer(jobName)}]
+											[--]
 										{/if}
 									</span>
 									{#if run.status === 'in_progress'}
@@ -470,7 +470,7 @@
 										<span class="failure"></span>
 										<span class="warning"></span>
 										<span class="success"></span>
-										<span class="progress">?/?</span>
+										<span class="progress"></span>
 										<progress max="0" value="0"></progress>
 										<span class="step-progress"></span>
 										<span class="subdued">not there yet...</span>
