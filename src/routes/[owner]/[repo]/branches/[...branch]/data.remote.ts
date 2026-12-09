@@ -21,6 +21,75 @@ import { and, avg, desc, eq, inArray, isNotNull } from 'drizzle-orm';
  */
 const MAX_RUNS = 100;
 
+/**
+ * The branch's most recent runs (bounded at `MAX_RUNS`, newest first),
+ * grouped by GitHub workflow run id and sorted newest group first.
+ *
+ * Shared by `runsOfBranch`, which filters the groups down to those containing
+ * a run of `status`, and `latestRunsOfBranch`, which keeps only the newest
+ * group. `status` also narrows the interrupted-testrun lookup: a run's status
+ * is fixed, so leaving it out yields the same per-testrun flags whichever
+ * group each run ends up in.
+ */
+async function recentRunGroups(
+	repoId: number,
+	branch: string,
+	status?: (typeof tables.runs.$inferSelect)['status']
+) {
+	const interruptedResults = await db
+		.selectDistinct({ testrunId: tables.results.testrunId })
+		.from(tables.results)
+		.leftJoin(tables.testruns, eq(tables.testruns.id, tables.results.testrunId))
+		.leftJoin(tables.runs, eq(tables.runs.id, tables.testruns.runId))
+		.where(
+			and(
+				eq(tables.runs.repositoryId, repoId),
+				status && eq(tables.runs.status, status),
+				eq(tables.results.status, 'interrupted'),
+				eq(tables.testruns.outcome, 'skipped')
+			)
+		);
+
+	// Newest-first run ids for this branch, bounded at the SQL level: the
+	// heavy join below only fetches testruns/tests for these runs.
+	const recentRunIds = db
+		.select({ id: tables.runs.id })
+		.from(tables.runs)
+		.innerJoin(tables.branches, eq(tables.branches.id, tables.runs.branchId))
+		.where(and(eq(tables.runs.repositoryId, repoId), eq(tables.branches.name, branch)))
+		.orderBy(desc(tables.runs.startedAt))
+		.limit(MAX_RUNS);
+
+	const rows = await db
+		.select()
+		.from(tables.runs)
+		.innerJoin(tables.testruns, eq(tables.testruns.runId, tables.runs.id))
+		.innerJoin(tables.tests, eq(tables.tests.id, tables.testruns.testId))
+		.where(inArray(tables.runs.id, recentRunIds));
+
+	// Group the rows by run in a single pass — the previous version filtered
+	// the whole result set once per run (quadratic in the row count), and
+	// checked the interrupted list with a .some() per testrun.
+	const interruptedIds = new Set(interruptedResults.map((ir) => ir.testrunId));
+	const richRuns = [...Map.groupBy(rows, (row) => row.runs.id)].map(([, runRows]) => ({
+		...runRows[0].runs,
+		testruns: runRows.map((row) => ({
+			...row.testruns,
+			test: row.tests,
+			interrupted: interruptedIds.has(row.testruns.id)
+		}))
+	}));
+
+	const byWorkflow = Map.groupBy(richRuns, (run) => run.githubRunId);
+
+	return [...byWorkflow.entries()].sort(([, a], [, b]) => {
+		const startedAt = (i: typeof a | typeof b) =>
+			new Date(Math.min(...i.map((r) => r.startedAt.getTime())));
+
+		return compareDatesDesc(startedAt(a), startedAt(b));
+	});
+}
+
 export const runsOfBranch = query(
 	type({
 		repoId: 'number',
@@ -28,66 +97,23 @@ export const runsOfBranch = query(
 		status: createSelectSchema(tables.runs).get('status')
 	}),
 	async (params) => {
-		const interruptedResults = await db
-			.selectDistinct({ testrunId: tables.results.testrunId })
-			.from(tables.results)
-			.leftJoin(tables.testruns, eq(tables.testruns.id, tables.results.testrunId))
-			.leftJoin(tables.runs, eq(tables.runs.id, tables.testruns.runId))
-			.where(
-				and(
-					eq(tables.runs.repositoryId, params.repoId),
-					eq(tables.runs.status, params.status),
-					eq(tables.results.status, 'interrupted'),
-					eq(tables.testruns.outcome, 'skipped')
-				)
-			);
+		const groups = await recentRunGroups(params.repoId, params.branch, params.status);
 
-		// Newest-first run ids for this branch, bounded at the SQL level: the
-		// heavy join below only fetches testruns/tests for these runs.
-		const recentRunIds = db
-			.select({ id: tables.runs.id })
-			.from(tables.runs)
-			.innerJoin(tables.branches, eq(tables.branches.id, tables.runs.branchId))
-			.where(
-				and(eq(tables.runs.repositoryId, params.repoId), eq(tables.branches.name, params.branch))
-			)
-			.orderBy(desc(tables.runs.startedAt))
-			.limit(MAX_RUNS);
+		// Keep only the workflow groups that contain a run of the requested status
+		return groups.filter(([, runs]) => runs.some((r) => r.status === params.status));
+	}
+);
 
-		const rows = await db
-			.select()
-			.from(tables.runs)
-			.innerJoin(tables.testruns, eq(tables.testruns.runId, tables.runs.id))
-			.innerJoin(tables.tests, eq(tables.tests.id, tables.testruns.testId))
-			.where(inArray(tables.runs.id, recentRunIds));
-
-		// Group the rows by run in a single pass — the previous version filtered
-		// the whole result set once per run (quadratic in the row count), and
-		// checked the interrupted list with a .some() per testrun.
-		const interruptedIds = new Set(interruptedResults.map((ir) => ir.testrunId));
-		const richRuns = [...Map.groupBy(rows, (row) => row.runs.id)].map(([, runRows]) => ({
-			...runRows[0].runs,
-			testruns: runRows.map((row) => ({
-				...row.testruns,
-				test: row.tests,
-				interrupted: interruptedIds.has(row.testruns.id)
-			}))
-		}));
-
-		const byWorkflow = Map.groupBy(richRuns, (run) => run.githubRunId);
-
-		for (const [githubRunId, runs] of byWorkflow) {
-			if (!runs.some((r) => r.status === params.status)) {
-				byWorkflow.delete(githubRunId);
-			}
-		}
-
-		return [...byWorkflow.entries()].sort(([, a], [, b]) => {
-			const startedAt = (i: typeof a | typeof b) =>
-				new Date(Math.min(...i.map((r) => r.startedAt.getTime())));
-
-			return compareDatesDesc(startedAt(a), startedAt(b));
-		});
+/**
+ * The latest run on the branch — the most recent workflow group, whatever
+ * status it's in. The branch page shows it in a "Latest" section when
+ * nothing is ongoing.
+ */
+export const latestRunsOfBranch = query(
+	type({ repoId: 'number', branch: 'string' }),
+	async (params) => {
+		const groups = await recentRunGroups(params.repoId, params.branch);
+		return groups.slice(0, 1);
 	}
 );
 
@@ -212,8 +238,10 @@ export const markRunDone = command(
 				.where(eq(tables.runs.id, run.id));
 		}
 
-		// Refresh the branch's run lists so the run moves from "Ongoing" to "Finished"
+		// Refresh the branch's run lists so the run moves from "Ongoing" to "Finished",
+		// and keep the "Latest" section (shown when nothing is ongoing) up to date
 		await requested(runsOfBranch, 2).refreshAll();
+		await requested(latestRunsOfBranch, 1).refreshAll();
 	}
 );
 

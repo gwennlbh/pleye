@@ -11,7 +11,13 @@
 	import { projectsOfRepo, repository, testsWithLatestTestrun } from '../../data.remote.js';
 	import { buildChecklistMarkdown } from '#lib/checklist.js';
 	import { copyTextToClipboard } from '#lib/clipboard.js';
-	import { checklistForRun, markRunDone, previewMode, runsOfBranch } from './data.remote.js';
+	import {
+		checklistForRun,
+		latestRunsOfBranch,
+		markRunDone,
+		previewMode,
+		runsOfBranch
+	} from './data.remote.js';
 	import { holdingKeys } from '../../../../+layout.svelte';
 	import RunsList from './RunsList.svelte';
 
@@ -27,6 +33,8 @@
 	const completed = $derived(
 		await runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
 	);
+	/** The latest run on the branch, shown in place of Ongoing when nothing is ongoing */
+	const latest = $derived(await latestRunsOfBranch({ ...params, repoId: repo.id }));
 	const isPreview = $derived(await previewMode());
 
 	const currently = $derived(await testsWithLatestTestrun({ ...params, repoId: repo.id }));
@@ -40,6 +48,14 @@
 			void runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' })
 				.refresh()
 				.then(async () => tick())
+				.then(() => {
+					// Nothing is ongoing: the page shows the Latest section instead
+					// of Ongoing, so keep it as fresh as the ongoing list itself.
+					if (ongoing.length === 0) {
+						return latestRunsOfBranch({ ...params, repoId: repo.id }).refresh();
+					}
+				})
+				.then(() => tick())
 				.then(() => {
 					requestAnimationFrame(() => {
 						refreshing = false;
@@ -55,7 +71,8 @@
 	async function markDone(githubRunId: number) {
 		await markRunDone({ repoId: repo.id, githubRunId }).updates(
 			runsOfBranch({ ...params, repoId: repo.id, status: 'in_progress' }),
-			runsOfBranch({ ...params, repoId: repo.id, status: 'completed' })
+			runsOfBranch({ ...params, repoId: repo.id, status: 'completed' }),
+			latestRunsOfBranch({ ...params, repoId: repo.id })
 		);
 	}
 
@@ -90,28 +107,46 @@
 	<h1>Runs on {params.branch}</h1>
 </header>
 
-<section>
-	<h2>
-		Ongoing
-		<span class="ping" class:loaded={!refreshing} title="Refreshing every {refreshRate * 1e-3}s">
-			&bull;
-		</span>
-	</h2>
+{#if ongoing.length === 0}
+	<section>
+		<h2>Latest</h2>
 
-	<RunsList
-		groupedRuns={ongoing}
-		fillMissingShards
-		openDetails
-		{opened}
-		{repo}
-		{params}
-		{projects}
-		{isPreview}
-		{now}
-		{markDone}
-		{copyChecklist}
-	/>
-</section>
+		<RunsList
+			groupedRuns={latest}
+			{opened}
+			{repo}
+			{params}
+			{projects}
+			{isPreview}
+			{now}
+			{markDone}
+			{copyChecklist}
+		/>
+	</section>
+{:else}
+	<section>
+		<h2>
+			Ongoing
+			<span class="ping" class:loaded={!refreshing} title="Refreshing every {refreshRate * 1e-3}s">
+				&bull;
+			</span>
+		</h2>
+
+		<RunsList
+			groupedRuns={ongoing}
+			fillMissingShards
+			openDetails
+			{opened}
+			{repo}
+			{params}
+			{projects}
+			{isPreview}
+			{now}
+			{markDone}
+			{copyChecklist}
+		/>
+	</section>
+{/if}
 
 <section>
 	<h2>Currently</h2>
