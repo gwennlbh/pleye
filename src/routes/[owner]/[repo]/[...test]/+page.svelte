@@ -6,31 +6,25 @@
 	import { formatDurationShort } from '#lib/durations.js';
 	import ExternalLink from '#lib/ExternalLink.svelte';
 	import { vscodeURL } from '#lib/filepaths.js';
-	import {
-		branchURL,
-		commitURL,
-		pullRequestURL,
-		userProfileURL,
-		workflowJobURL
-	} from '#lib/github.js';
+	import { branchURL, commitURL, pullRequestURL, workflowJobURL } from '#lib/github.js';
 	import RelativeTime from '#lib/RelativeTime.svelte';
 	import StatusIcon from '#lib/StatusIcon.svelte';
-	import { FancyAnsi } from 'fancy-ansi';
-	import TracePanel from './TracePanel.svelte';
+	import CommitSummary from '#lib/components/CommitSummary.svelte';
+	import TestrunResults, { type TraceCheckStatus } from './TestrunResults.svelte';
 
 	const { params, data } = $props();
 	const { test, repo, testruns: runs, projects } = $derived(data);
 
 	// Client-side state for the trace zip HEAD check, keyed by result id.
 	// 'loading' memoizes in-flight checks; 'ok'/'unavailable' are terminal.
-	let traceCheckStatus = $state<Record<number, 'loading' | 'ok' | 'unavailable'>>({});
+	let traceCheckStatus = $state<TraceCheckStatus>({});
 
 	/**
 	 * Derives the trace zip URL from the stored trace viewer URL and probes it
 	 * with a HEAD request. Client-side only, and only when the enclosing
 	 * <details> is expanded — collapsed testruns never issue requests.
 	 */
-	async function checkTraceZip(resultId: number, traceViewerUrl: string) {
+	async function checkTraceZip(resultId: number, traceViewerUrl: string | URL) {
 		if (traceCheckStatus[resultId]) return;
 
 		const traceUrl = traceZipUrl(traceViewerUrl);
@@ -45,7 +39,7 @@
 		}
 	}
 
-	function checkResults(results: Array<{ id: number; traceViewerUrl: string | null }>) {
+	function checkResults(results: Array<{ id: number; traceViewerUrl: string | URL | null }>) {
 		for (const result of results) {
 			if (result.traceViewerUrl) void checkTraceZip(result.id, result.traceViewerUrl);
 		}
@@ -61,32 +55,6 @@
 			}
 		}
 	});
-
-	function ansiToHtml(input: string) {
-		const converter = new FancyAnsi();
-		let out = '';
-
-		for (const line of input.split('\n')) {
-			out += converter.toHtml(line) + '<br>';
-		}
-
-		return out;
-	}
-
-	function linkifyFilepaths(rootDirectory: string | null, input: string) {
-		if (!rootDirectory) return input;
-
-		const pattern = new RegExp(`${rootDirectory}/([^:]+):(\\d+):(\\d+)`, 'g');
-
-		return input.replaceAll(pattern, (_match, relativePath, line, column) => {
-			const url = vscodeURL({
-				filePath: relativePath,
-				locationInFile: [Number(line), Number(column)]
-			});
-
-			return `<a rel="external" href="${url}">${relativePath}:${line}:${column}</a>`;
-		});
-	}
 </script>
 
 <svelte:window
@@ -179,17 +147,11 @@
 										<span class="subdued">project #{testrun.projectId}</span>
 									{/if}
 								</span>
-								<span class="title">{run.commitTitle}</span>
-								<span class="author">
-									by
-									{#if run.commitAuthorUsername}
-										<ExternalLink sneaky url={userProfileURL(run.commitAuthorUsername)}>
-											{run.commitAuthorName}
-										</ExternalLink>
-									{:else}
-										{run.commitAuthorName}
-									{/if}
-								</span>
+								<CommitSummary
+									commitTitle={run.commitTitle}
+									commitAuthorName={run.commitAuthorName}
+									commitAuthorUsername={run.commitAuthorUsername}
+								/>
 								<span class="committed-at">
 									{#if run.committedAt}
 										<RelativeTime suffix date={run.committedAt} />
@@ -198,76 +160,7 @@
 							</span>
 						</summary>
 
-						{#if results.some((r) => r.errors.length > 0)}
-							<ul class="results">
-								{#each results.toSorted((a, b) => a.retry - b.retry) as { errors, traceViewerUrl, retry, id, status } (id)}
-									{let toggleTracePanel = $state<(area: 'console' | 'attachments') => void>()}
-									{let tracePanelShown = $state<'console' | 'attachments' | null>(null)}
-									<li class="result" class:no-errors={errors.length === 0}>
-										<header>
-											<StatusIcon {status} />
-											<strong>
-												{retry ? `Retry #${retry}` : 'Initial run'}
-											</strong>
-											{#if traceViewerUrl}
-												<ExternalLink url={traceViewerUrl}>Trace viewer</ExternalLink>
-												{#if traceCheckStatus[id] === 'ok'}
-													<button
-														class="as-link"
-														class:subdued={tracePanelShown === 'console'}
-														onclick={() => toggleTracePanel?.('console')}
-														disabled={!toggleTracePanel}
-													>
-														Console logs
-													</button>
-													<button
-														class="as-link"
-														class:subdued={tracePanelShown === 'attachments'}
-														onclick={() => toggleTracePanel?.('attachments')}
-														disabled={!toggleTracePanel}
-													>
-														Attachments
-													</button>
-												{/if}
-											{:else if errors.length > 0}
-												<span class="subdued">No trace</span>
-											{/if}
-										</header>
-
-										{#if traceViewerUrl}
-											<TracePanel
-												resultId={id}
-												bind:open={tracePanelShown}
-												bind:toggle={toggleTracePanel}
-											/>
-										{/if}
-
-										<ul class="errors">
-											{#each errors as { id, message, stack, ...location } (id)}
-												{@const locationInStack = stack?.includes(
-													`${run.baseDirectory}/${location.filePath}:${location.locationInFile?.join(':')}`
-												)}
-
-												<li class="error">
-													{#if location.filePath && location.locationInFile && !locationInStack}
-														<a rel="external" href={vscodeURL(location)}>
-															{location.filePath}:{location.locationInFile.join(':')}
-														</a>
-													{/if}
-													<p>
-														<!-- {@html linkifyFilepaths(
-															run.baseDirectory,
-															ansiToHtml(stack || message || '')
-														)} -->
-														{@html ansiToHtml(stack || message || '')}
-													</p>
-												</li>
-											{/each}
-										</ul>
-									</li>
-								{/each}
-							</ul>
-						{/if}
+						<TestrunResults {results} baseDirectory={run.baseDirectory} {traceCheckStatus} />
 					</details>
 				</li>
 			{/each}
@@ -282,34 +175,6 @@
 		--muted: light-dark(var(--l-muted), var(--d-muted));
 	}
 
-	.results {
-		padding-left: 1.25em;
-		border-left: 3px solid var(--muted);
-	}
-
-	.result {
-		margin: 1em 0 2em;
-
-		&.no-errors {
-			margin: 1em 0;
-		}
-	}
-
-	.errors {
-		margin-top: 0.5em;
-	}
-
-	.error {
-		padding: 1.5em;
-		background: var(--muted);
-		border-radius: 0.5em;
-		font-size: 0.9em;
-		max-width: 800px;
-		overflow-x: auto;
-		text-wrap: nowrap;
-		margin-bottom: 0.5em;
-	}
-
 	summary {
 		display: flex;
 		align-items: center;
@@ -321,11 +186,5 @@
 		display: inline-grid;
 		grid-template-columns: max-content 4ch 12ch 40vw max-content max-content;
 		gap: 0 0.75em;
-	}
-
-	summary .title {
-		white-space: nowrap;
-		overflow-x: hidden;
-		text-overflow: ellipsis;
 	}
 </style>
