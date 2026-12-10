@@ -8,6 +8,8 @@
 	import { traceOfResult } from './data.remote.js';
 	import type { ParsedTrace, TraceConsoleEntry, TraceHttpRequest } from '#lib/server/trace.js';
 	import FilterBar, { type FilterBarItem } from '#lib/components/FilterBar.svelte';
+	import AttachmentPreview from './AttachmentPreview.svelte';
+	import { contentTypeKind, formatFileSize, previewModeFor } from '#lib/attachment-preview.js';
 	import Fuse from 'fuse.js';
 	import { on } from 'svelte/events';
 	import { Debounced } from 'runed';
@@ -112,6 +114,8 @@
 	let hiddenLevels = $state<string[]>([...DEFAULT_HIDDEN_LEVELS]);
 	// Entry id -> context radius (hidden lines shown above/below the line)
 	let expanded = $state<Record<number, number>>({});
+	// Attachment index -> whether its inline preview is shown
+	let openPreview = $state<Record<number, boolean>>({});
 
 	const consoleEntries = $derived(
 		trace?.console?.map((entry) => ({
@@ -585,19 +589,40 @@
 				<h4>Attachments <span class="count">({trace.attachments.length})</span></h4>
 				<ul class="attachments-list">
 					{#each trace.attachments as attachment (attachment.index)}
+						{@const mode = previewModeFor(attachment.contentType, attachment.size)}
 						<li>
-							<a
-								href={resolve('/attachment/[resultId=integer]/[index=integer]', {
-									resultId: String(resultId),
-									index: String(attachment.index)
-								})}
-								target="_blank"
-								rel="external"
-							>
-								{attachment.name}
-							</a>
-							<span class="content-type">{attachment.contentType}</span>
-							<span class="action">action {attachment.action}</span>
+							<div class="attachment-row">
+								<a
+									href={resolve('/attachment/[resultId=integer]/[index=integer]', {
+										resultId: String(resultId),
+										index: String(attachment.index)
+									})}
+									target="_blank"
+									rel="external"
+								>
+									{attachment.name}
+								</a>
+								<span class="content-type">{attachment.contentType}</span>
+								{#if attachment.size !== null}
+									<span class="size">{formatFileSize(attachment.size)}</span>
+								{/if}
+								{#if mode !== 'none'}
+									<button
+										class="as-link"
+										aria-expanded={openPreview[attachment.index] ?? false}
+										onclick={() => {
+											openPreview[attachment.index] = !(openPreview[attachment.index] ?? false);
+										}}
+									>
+										{openPreview[attachment.index] ? 'Hide preview' : 'Preview'}
+									</button>
+								{:else if attachment.size !== null && contentTypeKind(attachment.contentType) !== 'binary'}
+									<span class="subdued size-hint">too large to preview</span>
+								{/if}
+							</div>
+							{#if mode !== 'none' && openPreview[attachment.index]}
+								<AttachmentPreview {resultId} {attachment} />
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -783,7 +808,7 @@
 	.source,
 	.location,
 	.content-type,
-	.action,
+	.size,
 	.method,
 	.type,
 	.duration {
@@ -860,8 +885,19 @@
 
 	.attachments-list li {
 		display: flex;
+		flex-direction: column;
+		gap: 0.25em;
+	}
+
+	.attachment-row {
+		display: flex;
 		gap: 0.6em;
 		align-items: baseline;
+	}
+
+	.size-hint {
+		font-size: 0.85em;
+		white-space: nowrap;
 	}
 
 	.error {

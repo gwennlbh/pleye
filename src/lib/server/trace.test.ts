@@ -4,9 +4,11 @@ import type { AddressInfo } from 'node:net';
 import { rm } from 'node:fs/promises';
 
 import {
+	attachmentSizesFor,
 	buildTraceRequests,
 	describeCliError,
 	extractAttachment,
+	parseAttachmentRefs,
 	parseAttachmentsOutput,
 	parseConsoleOutput,
 	parseNetworkEntries,
@@ -140,7 +142,7 @@ const TRACE_TRACE = `{"type":"context-options","version":8,"origin":"testRunner"
 {"type":"console","time":1000500,"messageType":"log","text":"Hello world","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":42,"columnNumber":8},"pageId":"page1"}
 {"type":"console","time":1001000,"messageType":"error","text":"Something failed","args":null,"location":{"url":"http://localhost/test.ts","lineNumber":88,"columnNumber":3},"pageId":"page1"}
 {"type":"stderr","text":"warning happened","timestamp":1001500}
-{"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","sha1":"d428e6004b0e102ba7b6d69549974bbd271f7be0"}]}
+{"type":"action","callId":"call@1","startTime":1002000,"endTime":1002500,"class":"Test","method":"run","params":{},"error":null,"result":null,"attachments":[{"name":"hello.txt","contentType":"text/plain","sha1":"d428e6004b0e102ba7b6d69549974bbd271f7be0"},{"name":"screenshot.png","contentType":"image/png","sha1":"a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"},{"name":"inline.json","contentType":"application/json","base64":"eyJoZWxsbyI6Impzb24ifQ=="}]}
 ${resourceSnapshot({
 	monotonicTime: 1003000,
 	url: 'http://localhost:3000/api/users?page=2',
@@ -160,6 +162,8 @@ ${resourceSnapshot({
 `;
 
 const ATTACHMENT_CONTENT = 'hello from the attachment';
+const ATTACHMENT_IMAGE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const ATTACHMENT_INLINE = Buffer.from('{"hello":"json"}', 'utf8');
 
 const TRACE_NETWORK = [
 	resourceSnapshot({
@@ -188,6 +192,10 @@ function makeTraceZip(): Buffer {
 		{
 			name: 'resources/d428e6004b0e102ba7b6d69549974bbd271f7be0',
 			data: Buffer.from(ATTACHMENT_CONTENT, 'utf8')
+		},
+		{
+			name: 'resources/a94a8fe5ccb19ba61c4c0873d391e987982fbbd3',
+			data: ATTACHMENT_IMAGE
 		}
 	]);
 }
@@ -356,13 +364,15 @@ describe('parseAttachmentsOutput', () => {
 			index: 1,
 			name: 'hello.txt',
 			contentType: 'text/plain',
-			action: '1'
+			action: '1',
+			size: null
 		});
 		expect(attachments[1]).toEqual({
 			index: 2,
 			name: 'screenshot.png',
 			contentType: 'image/png',
-			action: '3'
+			action: '3',
+			size: null
 		});
 	});
 
@@ -374,7 +384,7 @@ describe('parseAttachmentsOutput', () => {
 
 		const attachments = parseAttachmentsOutput(out);
 		expect(attachments).toEqual([
-			{ index: 1, name: 'my screenshot.png', contentType: 'image/png', action: '2' }
+			{ index: 1, name: 'my screenshot.png', contentType: 'image/png', action: '2', size: null }
 		]);
 	});
 
@@ -392,6 +402,79 @@ not a row
 		const attachments = parseAttachmentsOutput(out);
 		expect(attachments).toHaveLength(1);
 		expect(attachments[0].name).toBe('hello.txt');
+	});
+});
+
+describe('parseAttachmentRefs', () => {
+	it('collects attachments from action events, in order', () => {
+		const text = [
+			'{"type":"context-options","version":8}',
+			'{"type":"console","text":"Hello world"}',
+			'{"type":"action","callId":"call@1","attachments":[{"name":"hello.txt","contentType":"text/plain","sha1":"d428"}]}',
+			'not json',
+			'{"type":"action","callId":"call@2","attachments":[{"name":"shot.png","contentType":"image/png","file":"resources/a94a"},{"name":"big.bin","contentType":"application/octet-stream"}]}',
+			'{"type":"action","callId":"call@3"}'
+		].join('\n');
+
+		expect(parseAttachmentRefs(text)).toEqual([
+			{ name: 'hello.txt', contentType: 'text/plain', file: 'resources/d428', inlineSize: null },
+			{ name: 'shot.png', contentType: 'image/png', file: 'resources/a94a', inlineSize: null },
+			{
+				name: 'big.bin',
+				contentType: 'application/octet-stream',
+				file: null,
+				inlineSize: null
+			}
+		]);
+	});
+
+	it('sizes inline base64 content', () => {
+		const text = JSON.stringify({
+			type: 'action',
+			attachments: [{ name: 'a.txt', contentType: 'text/plain', base64: 'aGVsbG8=' }]
+		});
+		// 'hello' is 5 bytes; 'aGVsbG8=' is its base64 with one padding char.
+		expect(parseAttachmentRefs(text)[0].inlineSize).toBe(5);
+	});
+});
+
+describe('attachmentSizesFor', () => {
+	const rows = [
+		{ index: 1, name: 'hello.txt', contentType: 'text/plain', action: '1', size: null },
+		{ index: 2, name: 'hello.txt', contentType: 'text/plain', action: '1', size: null },
+		{ index: 3, name: 'gone.bin', contentType: 'application/octet-stream', action: '2', size: null }
+	];
+
+	it('matches rows to refs by name and content type, in order', () => {
+		const refs = [
+			{ name: 'hello.txt', contentType: 'text/plain', file: 'resources/aaa', inlineSize: null },
+			{ name: 'hello.txt', contentType: 'text/plain', file: 'resources/bbb', inlineSize: null },
+			{ name: 'other.txt', contentType: 'text/plain', file: 'resources/ccc', inlineSize: null }
+		];
+		const fileSizes = new Map([
+			['aaa', 10],
+			['bbb', 20]
+		]);
+
+		expect(attachmentSizesFor(rows, refs, fileSizes)).toEqual([10, 20, null]);
+	});
+
+	it('uses the inline size for base64 attachments', () => {
+		const refs = [
+			{ name: 'hello.txt', contentType: 'text/plain', file: null, inlineSize: 7 },
+			{ name: 'hello.txt', contentType: 'text/plain', file: null, inlineSize: 9 }
+		];
+
+		expect(attachmentSizesFor(rows, refs, new Map())).toEqual([7, 9, null]);
+	});
+
+	it('returns null when the resource file is missing', () => {
+		const refs = [
+			{ name: 'hello.txt', contentType: 'text/plain', file: 'resources/aaa', inlineSize: null },
+			{ name: 'hello.txt', contentType: 'text/plain', file: 'resources/bbb', inlineSize: null }
+		];
+
+		expect(attachmentSizesFor(rows, refs, new Map())).toEqual([null, null, null]);
 	});
 });
 
@@ -583,11 +666,26 @@ describe('parseTrace (integration)', () => {
 			true
 		);
 
-		expect(parsed.attachments).toHaveLength(1);
+		expect(parsed.attachments).toHaveLength(3);
 		expect(parsed.attachments[0]).toMatchObject({
 			index: 1,
 			name: 'hello.txt',
-			contentType: 'text/plain'
+			contentType: 'text/plain',
+			size: ATTACHMENT_CONTENT.length
+		});
+		// The image's size comes from its resource file in the zip …
+		expect(parsed.attachments[1]).toMatchObject({
+			index: 2,
+			name: 'screenshot.png',
+			contentType: 'image/png',
+			size: ATTACHMENT_IMAGE.length
+		});
+		// … and the inline one's from its base64 content.
+		expect(parsed.attachments[2]).toMatchObject({
+			index: 3,
+			name: 'inline.json',
+			contentType: 'application/json',
+			size: ATTACHMENT_INLINE.length
 		});
 
 		// Numbered by monotonic time, across both trace files, and enriched
@@ -636,6 +734,15 @@ describe('parseTrace (integration)', () => {
 		expect(attachment.name).toBe('hello.txt');
 		expect(attachment.contentType).toBe('text/plain');
 		expect(attachment.data.toString('utf8')).toBe(ATTACHMENT_CONTENT);
+
+		// File-backed and inline (base64) attachments both extract.
+		const image = await extractAttachment(viewerUrl, 2);
+		expect(image.name).toBe('screenshot.png');
+		expect(image.data.equals(ATTACHMENT_IMAGE)).toBe(true);
+
+		const inline = await extractAttachment(viewerUrl, 3);
+		expect(inline.name).toBe('inline.json');
+		expect(inline.data.toString('utf8')).toBe(ATTACHMENT_INLINE.toString('utf8'));
 	});
 
 	it('rejects with a useful error when the zip is unreachable', async () => {
