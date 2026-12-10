@@ -6,7 +6,7 @@ body {
 
 	color-scheme: light dark;
 
-	color: light-dark(#111, #eee);
+	color: var(--foreground);
 	background-color: light-dark(#fafafa, #121212);
 }
 
@@ -55,6 +55,7 @@ button.as-link {
 }
 
 :root {
+	--foreground: light-dark(#111, #eee);
 	--subdued: gray;
 	--success: light-dark(rgb(33, 184, 33), greenyellow);
 	--failure: light-dark(rgb(143, 11, 11), rgb(236, 74, 74));

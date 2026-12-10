@@ -46,3 +46,45 @@ export function aggregateRunResults(
 	if (results.has('timedout')) return 'timedout';
 	return 'passed';
 }
+
+export type FailureStats = {
+	/** Testruns that ended with an `unexpected` outcome */
+	failed: number;
+	/**
+	 * Testruns that count towards the ratio: everything except skipped,
+	 * interrupted (cancelled) and never-reported testruns
+	 */
+	counted: number;
+	/** `failed / counted`, `null` when no testrun counts */
+	ratio: number | null;
+};
+
+type CountableTestrun = { outcome: (typeof tables.testruns.$inferSelect)['outcome'] };
+
+/**
+ * Sums testruns up into the failure ratio finished runs are coloured by:
+ * `failed / (total - skipped - cancelled)`.
+ *
+ * - `unexpected` testruns count as failures
+ * - `expected` and `flaky` testruns count as passes — a flaky test failed at
+ *   least one attempt but ended up passing
+ * - `skipped` testruns — including interrupted (cancelled) ones, which share
+ *   that outcome — and testruns that never reported an outcome are removed
+ *   from the count altogether
+ */
+export function failureStats(testruns: ArrayOrArrayIterator<CountableTestrun>): FailureStats {
+	let failed = 0;
+	let counted = 0;
+
+	for (const { outcome } of testruns) {
+		if (outcome === 'unexpected') {
+			failed++;
+			counted++;
+		} else if (outcome === 'expected' || outcome === 'flaky') {
+			counted++;
+		}
+		// skipped (including interrupted) and never-reported testruns don't count
+	}
+
+	return { failed, counted, ratio: counted > 0 ? failed / counted : null };
+}

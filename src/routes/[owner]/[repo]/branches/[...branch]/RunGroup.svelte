@@ -2,7 +2,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { compareAsc as compareDatesAsc } from 'date-fns';
 	import RelativeTime from '#lib/RelativeTime.svelte';
-	import { aggregateRunResults } from '#lib/status.js';
+	import { aggregateRunResults, failureStats } from '#lib/status.js';
 	import { commonPrefixAndSuffixTrimmer, smartStringCompare } from '#lib/utils.js';
 	import RunRow from './RunRow.svelte';
 	import RunSummary from './RunSummary.svelte';
@@ -101,9 +101,13 @@
 			: runsByJobName
 	);
 
-	const outcome = $derived(
-		aggregateRunResults(runsByJobName.map(([, attempts]) => attempts.at(-1)!))
-	);
+	/** The latest attempt of each job — a rerun supersedes the attempts before it */
+	const latestAttempts = $derived(runsByJobName.map(([, attempts]) => attempts.at(-1)!));
+
+	const outcome = $derived(aggregateRunResults(latestAttempts));
+
+	/** Failure ratio across the group's latest attempts, displayed by the summary line */
+	const stats = $derived(failureStats(latestAttempts.flatMap((run) => run.testruns)));
 
 	const jobNameLength = $derived(
 		Math.max(...runs.map((run) => jobNameTrimmer(run.githubJobName).length))
@@ -131,6 +135,7 @@
 			{startedAt}
 			{runs}
 			{outcome}
+			{stats}
 			{inProgress}
 			{isPreview}
 			open={isOpen}

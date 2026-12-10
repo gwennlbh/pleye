@@ -26,3 +26,12 @@ export function gradientedColor(min: number, max: number, value: number, ...stop
 		.replaceAll('( ', '(')
 		.replaceAll(' )', ')');
 }
+
+/**
+ * Colors finished commit rows by their absolute number of failing tests: a
+ * gradient from the foreground neutral color (no failures, so the row looks
+ * like normal text) to failure red — 15 failing tests or more is solid red.
+ */
+export function failureCountColor(failed: number): string {
+	return gradientedColor(0, 15, failed, 'foreground', 'failure');
+}

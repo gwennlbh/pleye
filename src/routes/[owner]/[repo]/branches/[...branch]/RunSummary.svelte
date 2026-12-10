@@ -1,8 +1,10 @@
 <script lang="ts">
 	import Button from '#lib/Button.svelte';
 	import CommitSummary from '#lib/components/CommitSummary.svelte';
+	import { failureCountColor } from '#lib/color.js';
 	import ExternalLink from '#lib/ExternalLink.svelte';
 	import RelativeTime from '#lib/RelativeTime.svelte';
+	import type { FailureStats } from '#lib/status.js';
 	import { commitURL, workflowRunURL } from '#lib/github.js';
 	import type { BranchRun, Repo } from './types.js';
 
@@ -16,6 +18,8 @@
 		runs: BranchRun[];
 		/** Aggregated result of the group's runs, colors the summary */
 		outcome: BranchRun['result'];
+		/** Failure ratio of the group's latest attempts, colors the row */
+		stats: FailureStats;
 		inProgress: boolean;
 		isPreview: boolean;
 		/** Whether the group's details is open — shows the checklist button, spaces the summary */
@@ -30,6 +34,7 @@
 		startedAt,
 		runs,
 		outcome,
+		stats,
 		inProgress,
 		isPreview,
 		open,
@@ -38,6 +43,24 @@
 	}: Props = $props();
 
 	const { commitSha, commitTitle, commitAuthorUsername, commitAuthorName } = $derived(runs[0]);
+
+	/** Whether every job of the group has finished */
+	const finished = $derived(runs.every((run) => run.status === 'completed'));
+
+	/**
+	 * Finished commit rows are colored on a foreground→failure gradient by
+	 * their number of failing tests: no failures keeps the normal text color,
+	 * 15 failures or more is solid red.
+	 */
+	const rowColor = $derived(
+		finished && stats.counted > 0 ? failureCountColor(stats.failed) : undefined
+	);
+
+	/**
+	 * The workflow run number is colored green when every counted test passed
+	 * (ratio 0); otherwise it inherits the row's gradient color.
+	 */
+	const runNumberColor = $derived(finished && stats.ratio === 0 ? 'var(--success)' : undefined);
 </script>
 
 <summary
@@ -48,10 +71,13 @@
 		subdued: outcome === 'interrupted',
 		open
 	}}
+	style:color={rowColor}
 >
-	<ExternalLink sneaky url={workflowRunURL(repo, { githubRunId: runId })}>
-		#{runId}
-	</ExternalLink>
+	<span style:color={runNumberColor}>
+		<ExternalLink sneaky url={workflowRunURL(repo, { githubRunId: runId })}>
+			#{runId}
+		</ExternalLink>
+	</span>
 	<RelativeTime suffix date={startedAt} />
 	<ExternalLink sneaky url={commitURL(repo, { commitSha })}>
 		{commitSha.slice(0, 7)}
