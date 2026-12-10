@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -36,6 +36,12 @@ export interface TraceAttachment {
 	contentType: string;
 	/** Ordinal or callId of the action the attachment is on, e.g. `1` */
 	action: string;
+	/**
+	 * Size of the attachment's content in bytes, or null when it could not be
+	 * determined. The CLI does not report sizes; they are matched from the
+	 * trace's own resource files (see {@link parseTrace}).
+	 */
+	size: number | null;
 }
 
 export interface TraceHttpRequest {
@@ -388,9 +394,153 @@ export function parseAttachmentsOutput(stdout: string): TraceAttachment[] {
 
 		if (!name || !action) continue;
 
-		attachments.push({ index, name, contentType, action });
+		attachments.push({ index, name, contentType, action, size: null });
 	}
 	return attachments;
+}
+
+/**
+ * One attachment as the trace itself records it: an action event's
+ * `attachments` entry. The content lives either in a resource file of the zip
+ * (`resources/<sha1>`) or inline as base64.
+ */
+export interface AttachmentContentRef {
+	name: string;
+	contentType: string;
+	/** Path of the content's resource file within the trace, null when inlined */
+	file: string | null;
+	/** Size of inline (base64) content in bytes, null when the content is a file */
+	inlineSize: number | null;
+}
+
+/**
+ * Collects the attachments a trace's events reference, in the order they
+ * appear in the file.
+ *
+ * Attachments ride on action-like events (`before`, `input`, `after`,
+ * `action`); each entry carries a `sha1` (older traces) or `file` (newer
+ * ones) pointing at the trace's `resources/` directory, or the content itself
+ * as `base64`. Lines without attachments — and malformed lines — are skipped
+ * before JSON.parse, the way {@link parseNetworkEntries} skips snapshot events.
+ */
+export function parseAttachmentRefs(traceText: string): AttachmentContentRef[] {
+	const refs: AttachmentContentRef[] = [];
+	for (const raw of traceText.split('\n')) {
+		if (!raw.includes('"attachments"')) continue;
+
+		let event: unknown;
+		try {
+			event = JSON.parse(raw);
+		} catch {
+			continue;
+		}
+
+		const attachments = (event as { attachments?: unknown } | null)?.attachments;
+		if (!Array.isArray(attachments)) continue;
+
+		for (const attachment of attachments) {
+			if (!attachment || typeof attachment !== 'object') continue;
+			const { name, contentType, file, sha1, base64 } = attachment as Record<string, unknown>;
+			if (typeof name !== 'string') continue;
+
+			refs.push({
+				name,
+				contentType: typeof contentType === 'string' ? contentType : '',
+				file:
+					typeof file === 'string' ? file : typeof sha1 === 'string' ? `resources/${sha1}` : null,
+				inlineSize: typeof base64 === 'string' ? base64ByteLength(base64) : null
+			});
+		}
+	}
+	return refs;
+}
+
+/** Size in bytes of base64-encoded content, as `Buffer.from(base64, 'base64')` would decode it. */
+function base64ByteLength(base64: string): number {
+	const trimmed = base64.trimEnd();
+	const padding = trimmed.endsWith('==') ? 2 : trimmed.endsWith('=') ? 1 : 0;
+	return Math.max(0, Math.floor((trimmed.length * 3) / 4) - padding);
+}
+
+/**
+ * Sizes for the CLI's attachment rows, matched against the attachments the
+ * trace's events reference.
+ *
+ * The CLI lists attachments in its own (model) order and does not report
+ * sizes, while the trace's events carry the name, content type and resource
+ * of each attachment. Rows are matched to refs by name and content type,
+ * taking the matches in order; a row whose match cannot be found — or whose
+ * resource file is missing — gets null.
+ */
+export function attachmentSizesFor(
+	rows: TraceAttachment[],
+	refs: AttachmentContentRef[],
+	fileSizes: Map<string, number>
+): (number | null)[] {
+	const refsByKey = new Map<string, AttachmentContentRef[]>();
+	for (const ref of refs) {
+		const key = `${ref.name}\u0000${ref.contentType}`;
+		const list = refsByKey.get(key);
+		if (list) list.push(ref);
+		else refsByKey.set(key, [ref]);
+	}
+
+	const used = new Set<AttachmentContentRef>();
+	return rows.map((row) => {
+		const list = refsByKey.get(`${row.name}\u0000${row.contentType}`);
+		const ref = list?.find((candidate) => !used.has(candidate));
+		if (!ref) return null;
+		used.add(ref);
+		if (ref.file !== null) return fileSizes.get(path.basename(ref.file)) ?? null;
+		return ref.inlineSize;
+	});
+}
+
+/**
+ * Reads the attachments referenced by every `.trace` file of an extracted
+ * trace, in file-name order.
+ */
+export async function readAttachmentRefs(dir: string): Promise<AttachmentContentRef[]> {
+	let names: string[];
+	try {
+		names = await entryNames(dir);
+	} catch (e) {
+		console.warn(`[trace] could not read the extracted trace at ${dir}: ${String(e)}`);
+		return [];
+	}
+
+	const refs: AttachmentContentRef[] = [];
+	for (const name of names.sort()) {
+		if (!name.endsWith('.trace')) continue;
+		let text: string;
+		try {
+			text = await readFile(path.join(dir, name), 'utf8');
+		} catch {
+			continue;
+		}
+		refs.push(...parseAttachmentRefs(text));
+	}
+	return refs;
+}
+
+/** Maps the base name of every file under `dir` to its size in bytes. */
+async function fileSizesByName(dir: string): Promise<Map<string, number>> {
+	const sizes = new Map<string, number>();
+	let names: string[];
+	try {
+		names = await entryNames(dir);
+	} catch {
+		return sizes;
+	}
+	for (const name of names) {
+		try {
+			const stats = await stat(path.join(dir, name));
+			if (stats.isFile()) sizes.set(path.basename(name), stats.size);
+		} catch {
+			// A file that vanished mid-walk: leave it out.
+		}
+	}
+	return sizes;
 }
 
 /** Route notes the CLI can print in the last column of `trace requests`. */
@@ -646,9 +796,23 @@ async function doParseTrace(zipUrl: string): Promise<ParsedTrace> {
 		// `requests` output leaves out. Read it while the temp dir still exists.
 		const resources = await readTraceResources(path.join(dir, EXTRACTED_TRACE_DIR));
 
+		// The CLI lists attachments but not their sizes; the trace's own events
+		// reference each attachment's content, and the extracted trace carries
+		// the content files. Match the two while the temp dir still exists.
+		const attachments = parseAttachmentsOutput(attachmentsOut);
+		const extractedDir = path.join(dir, EXTRACTED_TRACE_DIR);
+		const [refs, fileSizes] = await Promise.all([
+			readAttachmentRefs(extractedDir),
+			fileSizesByName(extractedDir)
+		]);
+		const sizes = attachmentSizesFor(attachments, refs, fileSizes);
+		attachments.forEach((attachment, i) => {
+			attachment.size = sizes[i];
+		});
+
 		return {
 			console: parseConsoleOutput(consoleOut),
-			attachments: parseAttachmentsOutput(attachmentsOut),
+			attachments,
 			requests: buildTraceRequests(parseRequestsOutput(requestsOut), resources)
 		};
 	} finally {
@@ -712,6 +876,16 @@ export interface ExtractedAttachment {
 }
 
 /**
+ * Cache of extracted attachments, keyed by trace zip URL and attachment
+ * index. Traces are immutable, so extracted content never changes; a byte
+ * budget keeps the memory bounded, evicting least-recently-used entries
+ * first. Previews re-run jq filters over the same attachment, so caching
+ * turns each filter keystroke from a zip download into a map lookup.
+ */
+const attachmentCache = new Map<string, ExtractedAttachment>();
+const MAX_CACHED_ATTACHMENT_BYTES = 64 * 1024 * 1024;
+
+/**
  * Extracts a single attachment from the zip referenced by `traceViewerUrl`.
  * `index` is the 1-based ordinal as listed by `npx playwright trace attachments`.
  */
@@ -721,9 +895,39 @@ export async function extractAttachment(
 ): Promise<ExtractedAttachment> {
 	const zipUrl = traceZipUrl(traceViewerUrl);
 	if (!zipUrl) {
-		throw new Error('Could not derive a trace zip URL from the stored trace viewer URL');
+		return Promise.reject(
+			new Error('Could not derive a trace zip URL from the stored trace viewer URL')
+		);
 	}
 
+	const key = `${zipUrl}\u0000${index}`;
+	const hit = attachmentCache.get(key);
+	if (hit) {
+		// Re-insert to mark it most-recently-used.
+		attachmentCache.delete(key);
+		attachmentCache.set(key, hit);
+		return hit;
+	}
+
+	const attachment = await extractAttachmentUncached(zipUrl.toString(), traceViewerUrl, index);
+
+	attachmentCache.set(key, attachment);
+	let total = 0;
+	for (const entry of attachmentCache.values()) total += entry.data.length;
+	for (const [cachedKey, entry] of attachmentCache) {
+		if (total <= MAX_CACHED_ATTACHMENT_BYTES) break;
+		attachmentCache.delete(cachedKey);
+		total -= entry.data.length;
+	}
+
+	return attachment;
+}
+
+async function extractAttachmentUncached(
+	zipUrl: string,
+	traceViewerUrl: string | URL,
+	index: number
+): Promise<ExtractedAttachment> {
 	// Cheap metadata lookup (cached) so we can report the right name/type.
 	const summary = await parseTrace(traceViewerUrl);
 	const meta = summary.attachments.find((a) => a.index === index);
@@ -731,7 +935,7 @@ export async function extractAttachment(
 		throw new Error(`Attachment ${index} not found`);
 	}
 
-	const data = await downloadZip(zipUrl.toString());
+	const data = await downloadZip(zipUrl);
 	const dir = await mkdtemp(path.join(tmpdir(), 'pleye-trace-'));
 	try {
 		const zipPath = path.join(dir, 'trace.zip');
