@@ -116,7 +116,7 @@
 	const consoleEntries = $derived(
 		trace?.console?.map((entry) => ({
 			...entry,
-			source: { browser: '📱' }[entry.source] ?? entry.source
+			source: { browser: '[]', stdout: '>_' }[entry.source] ?? entry.source
 		})) ?? []
 	);
 
