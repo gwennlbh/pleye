@@ -10,6 +10,20 @@
 			if (this.shift) yield 'shift';
 		}
 	});
+
+	/**
+	 * Whether the user is currently typing in a field — keyboard shortcuts
+	 * must not fire while they do. Exported so pages can guard their own
+	 * shortcuts with it.
+	 */
+	export function typingInInput() {
+		const active = document.activeElement;
+		return (
+			active?.tagName === 'INPUT' ||
+			active?.tagName === 'TEXTAREA' ||
+			active?.getAttribute('contenteditable') === 'true'
+		);
+	}
 </script>
 
 <script lang="ts">
@@ -19,15 +33,6 @@
 	import '#lib/global.css';
 
 	let { children } = $props();
-
-	function typingInInput() {
-		const active = document.activeElement;
-		return (
-			active?.tagName === 'INPUT' ||
-			active?.tagName === 'TEXTAREA' ||
-			active?.getAttribute('contenteditable') === 'true'
-		);
-	}
 </script>
 
 <svelte:window
