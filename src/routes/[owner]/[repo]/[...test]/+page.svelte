@@ -11,6 +11,7 @@
 	import StatusIcon from '#lib/StatusIcon.svelte';
 	import CommitSummary from '#lib/components/CommitSummary.svelte';
 	import TestrunResults, { type TraceCheckStatus } from './TestrunResults.svelte';
+	import { typingInInput } from '../../../+layout.svelte';
 
 	const { params, data } = $props();
 	const { test, repo, testruns: runs, projects } = $derived(data);
@@ -59,6 +60,7 @@
 
 <svelte:window
 	onkeypress={(e) => {
+		if (typingInInput()) return;
 		if (e.key === 'e') {
 			window.open(vscodeURL(test));
 		}
